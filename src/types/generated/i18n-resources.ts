@@ -3,6 +3,224 @@
 
 export interface TranslationResources {
   translation: {
+    ap: {
+      environment: {
+        broadcast: string
+        clone: string
+        columns: {
+          actions: string
+          bssid: string
+          channel: string
+          enabled: string
+          security: string
+          signal: string
+          ssid: string
+          vendor: string
+        }
+        empty: string
+        hidden: string
+        real: string
+        realHint: string
+        regenerate: string
+        scan: string
+        scanning: string
+        simulated: string
+        simulatedHint: string
+        title: string
+        unknownSsid: string
+      }
+      fingerprint: {
+        clone: string
+        close: string
+        fields: {
+          bandChannel: string
+          bssid: string
+          countryWidth: string
+          ies: string
+          lastSeen: string
+          rssi: string
+          security: string
+          vendor: string
+          wps: string
+        }
+        title: string
+      }
+      hardware: {
+        status: {
+          running: string
+          stopped: string
+        }
+      }
+      network: {
+        access: {
+          blocked: string
+          empty: string
+          hint: string
+          mac: string
+          title: string
+        }
+        add: string
+        dhcp: {
+          hint: string
+          hostname: string
+          ip: string
+          mac: string
+          title: string
+        }
+        dns: {
+          domain: string
+          hint: string
+          hosts: string
+          hostsHint: string
+          ip: string
+          logHint: string
+          logQueries: string
+          title: string
+          upstreams: string
+          upstreamsHint: string
+        }
+        empty: string
+        saveHint: string
+        traffic: {
+          blockDoh: string
+          blockDot: string
+          blockQuic: string
+          caNote: string
+          enabled: string
+          hint: string
+          mitm: string
+          mitmPort: string
+          mitmWarning: string
+          title: string
+        }
+      }
+      notices: {
+        cloned: string
+        regenerated: string
+        rotated: string
+        saved: string
+        scanned: string
+        started: string
+        stopped: string
+      }
+      overview: {
+        columns: {
+          bssid: string
+          channel: string
+          gateway: string
+          hostname: string
+          interface: string
+          ip: string
+          mac: string
+          role: string
+          rx: string
+          security: string
+          signal: string
+          ssid: string
+          state: string
+          tx: string
+        }
+        emptyStations: string
+        hardening: string
+        hardeningItems: {
+          ipv6: string
+          ipv6Fail: string
+          laa: string
+          laaFail: string
+          mac: string
+          macFail: string
+          nm: string
+          nmFail: string
+        }
+        interfaces: string
+        labels: {
+          activeMac: string
+          driver: string
+          factoryMac: string
+          hiddenBssid: string
+        }
+        roles: {
+          hidden: string
+          primary: string
+        }
+        states: {
+          disabled: string
+          down: string
+          notBroadcast: string
+          up: string
+        }
+        stations: string
+        stationsHint: string
+        stoppedStations: string
+      }
+      page: {
+        actions: {
+          newEnvironment: string
+          refresh: string
+          save: string
+          start: string
+          stop: string
+        }
+        title: string
+      }
+      status: {
+        channel: string
+        clients: string
+        clientsHint: string
+        environment: string
+        envReal: string
+        envSimulated: string
+        injectorOff: string
+        injectorOn: string
+        injectorState: string
+        txPower: string
+        uplink: string
+        uptime: string
+      }
+      tabs: {
+        environment: string
+        network: string
+        overview: string
+        wireless: string
+      }
+      wireless: {
+        apAdapter: string
+        factoryMac: string
+        fields: {
+          band: string
+          brand: string
+          bssid: string
+          channel: string
+          country: string
+          password: string
+          ssid: string
+          subnet: string
+          txPower: string
+        }
+        hardware: string
+        hidden: string
+        hiddenFields: {
+          bssid: string
+          bssidNote: string
+          keepHidden: string
+          password: string
+          ssid: string
+          subnet: string
+        }
+        hiddenHint: string
+        hiddenNote: string
+        primary: string
+        primaryHint: string
+        supported: string
+        switches: {
+          alignMac: string
+          apIsolate: string
+          blockIpv6: string
+        }
+        uplinkAdapter: string
+        uplinkTag: string
+      }
+    }
     connections: {
       components: {
         actions: {
@@ -244,6 +462,7 @@ export interface TranslationResources {
             unlock: string
           }
           tabs: {
+            ap: string
             connections: string
             home: string
             logs: string

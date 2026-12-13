@@ -1,0 +1,218 @@
+{
+  "page": {
+    "title": "无线 AP 与指纹实验台",
+    "actions": {
+      "newEnvironment": "一键切换 Wi-Fi 环境",
+      "refresh": "刷新",
+      "save": "应用修改",
+      "start": "启动 AP",
+      "stop": "停止 AP"
+    }
+  },
+  "tabs": {
+    "overview": "概览",
+    "wireless": "无线设置",
+    "environment": "周边 Wi-Fi",
+    "network": "网络服务"
+  },
+  "status": {
+    "channel": "信道",
+    "txPower": "发射功率",
+    "clients": "客户端",
+    "uptime": "运行时长",
+    "environment": "环境模式",
+    "envReal": "真实扫描",
+    "envSimulated": "模拟环境",
+    "injectorState": "注入器 {{state}}",
+    "injectorOn": "开启",
+    "injectorOff": "关闭",
+    "uplink": "上行",
+    "clientsHint": "已关联 {{count}} 台"
+  },
+  "hardware": {
+    "status": {
+      "running": "AP 运行中",
+      "stopped": "AP 已停止"
+    }
+  },
+  "overview": {
+    "interfaces": "射频接口",
+    "stations": "关联终端",
+    "stationsHint": "来自 hostapd 与 DHCP 租约的实时客户端，信号由强到弱",
+    "emptyStations": "暂无终端关联。",
+    "stoppedStations": "启动 AP 后即可采集客户端。",
+    "columns": {
+      "role": "角色",
+      "interface": "接口",
+      "ssid": "SSID",
+      "bssid": "BSSID",
+      "channel": "信道",
+      "security": "加密",
+      "gateway": "网关",
+      "state": "状态",
+      "signal": "信号",
+      "hostname": "主机名",
+      "mac": "MAC",
+      "ip": "IP",
+      "rx": "接收",
+      "tx": "发送"
+    },
+    "roles": {
+      "primary": "主 BSS",
+      "hidden": "隐藏 BSS"
+    },
+    "states": {
+      "up": "在线",
+      "down": "离线",
+      "notBroadcast": "不广播",
+      "disabled": "已禁用"
+    },
+    "hardening": "指纹加固",
+    "hardeningItems": {
+      "ipv6": "IPv6 链路本地已封堵",
+      "ipv6Fail": "IPv6 未封堵",
+      "mac": "MAC = BSSID 已对齐",
+      "macFail": "MAC 未对齐",
+      "nm": "NetworkManager 已隔离",
+      "nmFail": "NetworkManager 未隔离",
+      "laa": "副 BSSID 为本地管理地址",
+      "laaFail": "副 BSSID 不是本地管理地址"
+    },
+    "labels": {
+      "factoryMac": "出厂 MAC",
+      "activeMac": "当前主 MAC",
+      "hiddenBssid": "隐藏 BSS 的 BSSID",
+      "driver": "驱动"
+    }
+  },
+  "wireless": {
+    "hardware": "硬件",
+    "apAdapter": "USB AP 网卡",
+    "uplinkAdapter": "上行 / 扫描网卡",
+    "supported": "支持 AP",
+    "uplinkTag": "上行",
+    "factoryMac": "出厂 MAC：{{mac}}",
+    "primary": "主 SSID",
+    "primaryHint": "对外可见、可一键轮换的 SSID",
+    "hidden": "隐藏控制 SSID",
+    "hiddenHint": "辅助 BSS，可独立控制是否广播 SSID",
+    "fields": {
+      "ssid": "SSID",
+      "password": "密码",
+      "bssid": "BSSID（真实 OUI）",
+      "subnet": "网段（CIDR）",
+      "brand": "路由器品牌",
+      "country": "802.11d 国家",
+      "band": "频段",
+      "channel": "信道",
+      "txPower": "发射功率（RSSI 模拟）：{{value}} dBm"
+    },
+    "switches": {
+      "apIsolate": "客户端隔离",
+      "blockIpv6": "封堵 IPv6 链路本地",
+      "alignMac": "对齐网卡 MAC 与 BSSID"
+    },
+    "hiddenFields": {
+      "ssid": "隐藏 SSID",
+      "keepHidden": "隐藏 SSID（不广播）",
+      "password": "隐藏密码",
+      "bssid": "副 BSS 的 BSSID",
+      "bssidNote": "由主 BSSID 派生：MT7612U 只允许副 BSSID 与主 BSSID 共享后 5 字节，并仅在首字节的本地管理位上不同。",
+      "subnet": "隐藏网段"
+    },
+    "hiddenNote": "挂载在辅助 BSS（cvap0）上，规避 MT7612U 主 BSS 隐藏探测异常。"
+  },
+  "environment": {
+    "title": "周边 Wi-Fi",
+    "real": "真实扫描",
+    "simulated": "模拟环境",
+    "scan": "扫描附近",
+    "scanning": "扫描中...",
+    "regenerate": "重新生成",
+    "realHint": "通过 NetworkManager 使用上行网卡扫描，并从空中读取 radiotap 指纹。",
+    "simulatedHint": "从监听接口广播模拟 Beacon，让这些 SSID 像真实邻居一样出现。",
+    "broadcast": "广播假 Beacon",
+    "empty": "暂无扫描结果。通过 {{iface}} 扫描即可查看真实 AP 指纹，点击任意一行查看详情。",
+    "hidden": "隐藏",
+    "unknownSsid": "未知 SSID",
+    "clone": "克隆",
+    "columns": {
+      "signal": "信号",
+      "ssid": "SSID",
+      "bssid": "BSSID",
+      "vendor": "厂商（OUI）",
+      "channel": "信道",
+      "security": "加密",
+      "actions": "操作",
+      "enabled": "启用"
+    }
+  },
+  "network": {
+    "add": "添加",
+    "empty": "暂无记录",
+    "saveHint": "保存会重载 AP 配置，已连接的客户端会短暂断开重连。",
+    "dns": {
+      "title": "DNS 服务",
+      "hint": "自定义上游解析，并把常用域名固定到指定地址。",
+      "upstreams": "上游 DNS",
+      "upstreamsHint": "逗号或空格分隔，例如 223.5.5.5, 1.1.1.1；留空则沿用 /etc/resolv.conf。",
+      "hosts": "域名解析覆盖",
+      "hostsHint": "把域名及其子域解析到固定 IP。",
+      "domain": "域名",
+      "ip": "IP 地址",
+      "logQueries": "记录 DNS 查询",
+      "logHint": "日志写入 /run/clash-verge-ap/dnsmasq.log"
+    },
+    "dhcp": {
+      "title": "DHCP 静态租约",
+      "hint": "按 MAC 固定 IP，终端重连后地址不变。",
+      "mac": "MAC",
+      "ip": "IP",
+      "hostname": "主机名"
+    },
+    "access": {
+      "title": "访问控制",
+      "hint": "被拦截的设备仍可连接 Wi-Fi 和获取地址，但无法访问外网。",
+      "blocked": "禁止上网的设备",
+      "empty": "没有被拦截的设备",
+      "mac": "MAC 地址"
+    },
+    "traffic": {
+      "title": "加密流量与调试",
+      "hint": "阻断绕过 DNS 的加密协议，让客户端流量保持可见。",
+      "enabled": "启用以下规则",
+      "mitm": "将 TCP 80/443 重定向到本机 mitmproxy",
+      "mitmPort": "mitmproxy 端口",
+      "mitmWarning": "开启重定向后，本机必须运行 mitmproxy，否则客户端网页会打不开。",
+      "blockQuic": "阻断 QUIC（UDP 443）",
+      "blockDot": "阻断 DoT（TCP 853）",
+      "blockDoh": "黑洞常见 DoH 域名",
+      "caNote": "解密 HTTPS 需要客户端信任 mitmproxy 的 CA 证书。"
+    }
+  },
+  "fingerprint": {
+    "title": "Wi-Fi 指纹详情",
+    "close": "关闭",
+    "clone": "克隆到 AP",
+    "fields": {
+      "bssid": "BSSID",
+      "vendor": "OUI 厂商",
+      "bandChannel": "频段 / 信道 / 频率",
+      "rssi": "RSSI",
+      "security": "加密套件",
+      "countryWidth": "802.11d 国家 / 带宽",
+      "ies": "IE / RSN / WPA 摘要",
+      "wps": "WPS",
+      "lastSeen": "最后发现"
+    }
+  },
+  "notices": {
+    "saved": "AP 配置已保存",
+    "rotated": "已切换 Wi-Fi 身份：{{ssid}}（{{bssid}}）",
+    "started": "无线 AP 已启动",
+    "stopped": "无线 AP 已停止",
+    "scanned": "已扫描到 {{count}} 个附近 Wi-Fi",
+    "regenerated": "已重新生成 10 个不同的模拟 Wi-Fi 指纹",
+    "cloned": "已将扫描到的 Wi-Fi 指纹克隆到动态 AP"
+  }
+}

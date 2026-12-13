@@ -1,0 +1,218 @@
+{
+  "page": {
+    "title": "Wireless AP & Fingerprint Lab",
+    "actions": {
+      "newEnvironment": "New Wi-Fi Environment",
+      "refresh": "Refresh",
+      "save": "Apply Changes",
+      "start": "Start AP",
+      "stop": "Stop AP"
+    }
+  },
+  "tabs": {
+    "overview": "Overview",
+    "wireless": "Wireless",
+    "environment": "Surrounding Wi-Fi",
+    "network": "Network Services"
+  },
+  "status": {
+    "channel": "Channel",
+    "txPower": "TX Power",
+    "clients": "Clients",
+    "uptime": "Uptime",
+    "environment": "Environment",
+    "envReal": "Real scan",
+    "envSimulated": "Simulated",
+    "injectorState": "Injector {{state}}",
+    "injectorOn": "on",
+    "injectorOff": "off",
+    "uplink": "Uplink",
+    "clientsHint": "{{count}} associated"
+  },
+  "hardware": {
+    "status": {
+      "running": "AP Running",
+      "stopped": "AP Stopped"
+    }
+  },
+  "overview": {
+    "interfaces": "Radio Interfaces",
+    "stations": "Associated Stations",
+    "stationsHint": "Live clients from hostapd and DHCP leases, strongest first",
+    "emptyStations": "No client has associated yet.",
+    "stoppedStations": "Start the AP to collect clients.",
+    "columns": {
+      "role": "Role",
+      "interface": "Interface",
+      "ssid": "SSID",
+      "bssid": "BSSID",
+      "channel": "Channel",
+      "security": "Security",
+      "gateway": "Gateway",
+      "state": "State",
+      "signal": "Signal",
+      "hostname": "Hostname",
+      "mac": "MAC",
+      "ip": "IP",
+      "rx": "RX",
+      "tx": "TX"
+    },
+    "roles": {
+      "primary": "Primary",
+      "hidden": "Hidden"
+    },
+    "states": {
+      "up": "Up",
+      "down": "Down",
+      "notBroadcast": "Not broadcast",
+      "disabled": "Disabled"
+    },
+    "hardening": "Fingerprint Hardening",
+    "hardeningItems": {
+      "ipv6": "IPv6 link-local blocked",
+      "ipv6Fail": "IPv6 not blocked",
+      "mac": "MAC = BSSID aligned",
+      "macFail": "MAC not aligned",
+      "nm": "NetworkManager isolated",
+      "nmFail": "NetworkManager not isolated",
+      "laa": "Secondary BSSID is LAA",
+      "laaFail": "Secondary BSSID is not LAA"
+    },
+    "labels": {
+      "factoryMac": "Factory MAC",
+      "activeMac": "Active primary MAC",
+      "hiddenBssid": "Hidden BSS BSSID",
+      "driver": "Driver"
+    }
+  },
+  "wireless": {
+    "hardware": "Hardware",
+    "apAdapter": "USB AP adapter",
+    "uplinkAdapter": "Uplink / scan adapter",
+    "supported": "AP capable",
+    "uplinkTag": "uplink",
+    "factoryMac": "Factory MAC: {{mac}}",
+    "primary": "Primary SSID",
+    "primaryHint": "Visible SSID that rotates with one click",
+    "hidden": "Hidden Control SSID",
+    "hiddenHint": "Secondary BSS; the SSID can be hidden or broadcast",
+    "fields": {
+      "ssid": "SSID",
+      "password": "Password",
+      "bssid": "BSSID (real OUI)",
+      "subnet": "Subnet (CIDR)",
+      "brand": "Router brand",
+      "country": "802.11d country",
+      "band": "Band",
+      "channel": "Channel",
+      "txPower": "TX power (RSSI simulation): {{value}} dBm"
+    },
+    "switches": {
+      "apIsolate": "Client isolation",
+      "blockIpv6": "Block IPv6 link-local",
+      "alignMac": "Align NIC MAC to BSSID"
+    },
+    "hiddenFields": {
+      "ssid": "Hidden SSID",
+      "keepHidden": "Hide SSID (do not broadcast)",
+      "password": "Hidden password",
+      "bssid": "Secondary BSS BSSID",
+      "bssidNote": "Derived from the primary BSSID: the MT7612U only radiates a secondary address that shares its last five bytes and differs in the locally administered bit.",
+      "subnet": "Hidden subnet"
+    },
+    "hiddenNote": "Mounted on the secondary BSS (cvap0) to avoid the MT7612U primary-BSS hidden SSID quirk."
+  },
+  "environment": {
+    "title": "Surrounding Wi-Fi",
+    "real": "Real scan",
+    "simulated": "Simulated",
+    "scan": "Scan nearby",
+    "scanning": "Scanning...",
+    "regenerate": "Regenerate APs",
+    "realHint": "Scans with the uplink adapter through NetworkManager and reads radiotap fingerprints over the air.",
+    "simulatedHint": "Broadcasts simulated beacons from the monitor interface so the SSIDs show up like real neighbors.",
+    "broadcast": "Broadcast fake beacons",
+    "empty": "No scan results yet. Scan through {{iface}} to inspect real AP fingerprints. Click any row for details.",
+    "hidden": "Hidden",
+    "unknownSsid": "Unknown SSID",
+    "clone": "Clone",
+    "columns": {
+      "signal": "Signal",
+      "ssid": "SSID",
+      "bssid": "BSSID",
+      "vendor": "Vendor (OUI)",
+      "channel": "Channel",
+      "security": "Security",
+      "actions": "Actions",
+      "enabled": "On"
+    }
+  },
+  "network": {
+    "add": "Add",
+    "empty": "Nothing here yet.",
+    "saveHint": "Saving reloads the AP stack; connected clients reconnect briefly.",
+    "dns": {
+      "title": "DNS Service",
+      "hint": "Forward queries to your own resolvers and pin names to fixed addresses.",
+      "upstreams": "Upstream DNS",
+      "upstreamsHint": "Comma or space separated, e.g. 223.5.5.5, 1.1.1.1. Leave empty to reuse /etc/resolv.conf.",
+      "hosts": "Host overrides",
+      "hostsHint": "Resolve a domain and its subdomains to a fixed IP.",
+      "domain": "Domain",
+      "ip": "IP address",
+      "logQueries": "Log DNS queries",
+      "logHint": "Written to /run/clash-verge-ap/dnsmasq.log"
+    },
+    "dhcp": {
+      "title": "DHCP Static Leases",
+      "hint": "Pin an IP to a MAC so a client keeps the same address across reconnects.",
+      "mac": "MAC",
+      "ip": "IP",
+      "hostname": "Hostname"
+    },
+    "access": {
+      "title": "Access Control",
+      "hint": "Blocked clients can still join Wi-Fi and get an address, but cannot reach the internet.",
+      "blocked": "Clients blocked from the internet",
+      "empty": "No clients are blocked.",
+      "mac": "MAC address"
+    },
+    "traffic": {
+      "title": "Encrypted Traffic & Debugging",
+      "hint": "Block encrypted transports that bypass DNS so client traffic stays visible.",
+      "enabled": "Enable these rules",
+      "mitm": "Redirect TCP 80/443 to local mitmproxy",
+      "mitmPort": "mitmproxy port",
+      "mitmWarning": "With redirect enabled, mitmproxy must be running on this PC or client pages will fail to load.",
+      "blockQuic": "Block QUIC (UDP 443)",
+      "blockDot": "Block DoT (TCP 853)",
+      "blockDoh": "Sinkhole common DoH domains",
+      "caNote": "Decrypting HTTPS requires the client to trust the mitmproxy CA."
+    }
+  },
+  "fingerprint": {
+    "title": "Wi-Fi Fingerprint Details",
+    "close": "Close",
+    "clone": "Clone to AP",
+    "fields": {
+      "bssid": "BSSID",
+      "vendor": "OUI vendor",
+      "bandChannel": "Band / channel / freq",
+      "rssi": "RSSI",
+      "security": "Security suite",
+      "countryWidth": "802.11d country / width",
+      "ies": "IE / RSN / WPA summary",
+      "wps": "WPS",
+      "lastSeen": "Last seen"
+    }
+  },
+  "notices": {
+    "saved": "AP configuration saved",
+    "rotated": "Switched Wi-Fi identity: {{ssid}} ({{bssid}})",
+    "started": "Wireless AP started",
+    "stopped": "Wireless AP stopped",
+    "scanned": "Scanned {{count}} nearby Wi-Fi networks",
+    "regenerated": "Regenerated 10 distinct simulated Wi-Fi fingerprints",
+    "cloned": "Cloned scanned Wi-Fi fingerprint to the dynamic AP"
+  }
+}

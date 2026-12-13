@@ -1,6 +1,6 @@
 [package]
 name = "clash-verge"
-version = "2.6.0"
+version = "2.5.11"
 description = "clash verge"
 authors = ["zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"
@@ -43,6 +43,7 @@ clash-verge-profile-script = { workspace = true }
 clash-verge-proxy-view = { workspace = true }
 clash-verge-profile = { workspace = true }
 clash-verge-backup-archive = { workspace = true }
+clash-verge-ap = { workspace = true }
 tauri-plugin-clash-verge-sysinfo = { workspace = true }
 tauri-plugin-clipboard-manager = { workspace = true }
 tauri = { workspace = true, features = [

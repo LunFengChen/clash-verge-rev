@@ -18,6 +18,10 @@ export const navigationItems = {
     label: 'layout.components.navigation.tabs.unlock',
     path: '/unlock',
   },
+  ap: {
+    label: 'layout.components.navigation.tabs.ap',
+    path: '/ap',
+  },
   settings: {
     label: 'layout.components.navigation.tabs.settings',
     path: '/settings',

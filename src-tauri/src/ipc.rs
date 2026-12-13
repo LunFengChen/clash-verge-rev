@@ -95,6 +95,15 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_unlock_items,
             cmd::check_media_unlock,
             cmd::check_media_unlock_item,
+            cmd::ap_get_state,
+            cmd::ap_save_config,
+            cmd::ap_rotate_identity,
+            cmd::ap_scan_nearby,
+            cmd::ap_set_env_mode,
+            cmd::ap_clone_scanned_fingerprint,
+            cmd::ap_update_simulated_wifis,
+            cmd::ap_start,
+            cmd::ap_stop,
         ])
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .dangerously_cast_bigints_to_number()

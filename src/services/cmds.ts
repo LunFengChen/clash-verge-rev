@@ -6,10 +6,13 @@ import { debugLog } from '@/utils/debug'
 
 import { commands } from './bindings'
 import type {
+  ApConfig,
+  ApEnvironmentMode,
   DownloadEvent,
   JsonValue,
   ListenerProbe,
   ProxyPortSettings,
+  SimulatedWifiEntry,
   UnlockItem,
   ProxyViewV1_Serialize as ProxyViewV1,
   ProfileSelection,
@@ -502,4 +505,46 @@ export async function checkMediaUnlock(onComplete: Channel<UnlockItem>) {
 
 export async function checkMediaUnlockItem(name: string) {
   return commands.checkMediaUnlockItem(name)
+}
+
+export async function apGetState() {
+  return commands.apGetState()
+}
+
+export async function apSaveConfig(config: ApConfig) {
+  return commands.apSaveConfig(config)
+}
+
+export async function apRotateIdentity(
+  brandId: string | null,
+  countryCode: string | null,
+) {
+  return commands.apRotateIdentity(brandId, countryCode)
+}
+
+export async function apScanNearby() {
+  return commands.apScanNearby()
+}
+
+export async function apSetEnvMode(
+  mode: ApEnvironmentMode,
+  regenerate: boolean,
+) {
+  return commands.apSetEnvMode(mode, regenerate)
+}
+
+export async function apCloneScannedFingerprint(bssid: string) {
+  return commands.apCloneScannedFingerprint(bssid)
+}
+
+export async function apUpdateSimulatedWifis(entries: SimulatedWifiEntry[]) {
+  return commands.apUpdateSimulatedWifis(entries)
+}
+
+export async function apStart() {
+  return commands.apStart()
+}
+
+export async function apStop() {
+  return commands.apStop()
 }

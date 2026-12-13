@@ -184,12 +184,175 @@ export const commands = {
     }),
   checkMediaUnlockItem: (name: string) =>
     __TAURI_INVOKE<UnlockItem_Serialize>('check_media_unlock_item', { name }),
+  apGetState: () => __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_get_state'),
+  apSaveConfig: (config: ApConfig_Deserialize) =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_save_config', { config }),
+  apRotateIdentity: (brandId: string | null, countryCode: string | null) =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_rotate_identity', {
+      brandId,
+      countryCode,
+    }),
+  apScanNearby: () =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_scan_nearby'),
+  apSetEnvMode: (mode: ApEnvironmentMode, regenerate: boolean) =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_set_env_mode', {
+      mode,
+      regenerate,
+    }),
+  apCloneScannedFingerprint: (bssid: string) =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_clone_scanned_fingerprint', {
+      bssid,
+    }),
+  apUpdateSimulatedWifis: (entries: SimulatedWifiEntry[]) =>
+    __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_update_simulated_wifis', {
+      entries,
+    }),
+  apStart: () => __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_start'),
+  apStop: () => __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_stop'),
 }
 
 /* Types */
+export type AccessSettings = {
+  blockedMacs: string[]
+}
+
+export type ApConfig = ApConfig_Serialize | ApConfig_Deserialize
+
+export type ApConfig_Deserialize = {
+  apInterface: string
+  scanInterface: string
+  uplinkInterface: string
+  countryCode: string
+  band: string
+  channel: number
+  txPowerDbm: number
+  apIsolate: boolean
+  blockIpv6: boolean
+  alignMacBssid: boolean
+  envMode: ApEnvironmentMode
+  broadcastFakeBeacons: boolean
+  beaconIntervalMs: number
+  dynamicSlot: ApSlotConfig
+  hiddenSlot: ApSlotConfig
+  simulatedWifis: SimulatedWifiEntry[]
+  capture: CaptureSettings_Deserialize
+  dns?: DnsSettings
+  staticLeases?: StaticLease[]
+  access?: AccessSettings
+}
+
+export type ApConfig_Serialize = {
+  apInterface: string
+  scanInterface: string
+  uplinkInterface: string
+  countryCode: string
+  band: string
+  channel: number
+  txPowerDbm: number
+  apIsolate: boolean
+  blockIpv6: boolean
+  alignMacBssid: boolean
+  envMode: ApEnvironmentMode
+  broadcastFakeBeacons: boolean
+  beaconIntervalMs: number
+  dynamicSlot: ApSlotConfig
+  hiddenSlot: ApSlotConfig
+  simulatedWifis: SimulatedWifiEntry[]
+  capture: CaptureSettings_Serialize
+  dns: DnsSettings
+  staticLeases: StaticLease[]
+  access: AccessSettings
+}
+
+export type ApEnvironmentMode = 'real' | 'simulated'
+
+export type ApRuntimeStatus =
+  | ApRuntimeStatus_Serialize
+  | ApRuntimeStatus_Deserialize
+
+export type ApRuntimeStatus_Deserialize = {
+  running: boolean
+  beaconInjectorRunning: boolean
+  activeApInterface: string
+  activeApDriver: string
+  activeUplinkInterface: string
+  lastError?: string | null
+  startedAt?: string | null
+  hardening: HardeningStatus
+  connectedStations: ConnectedStation_Deserialize[]
+}
+
+export type ApRuntimeStatus_Serialize = {
+  running: boolean
+  beaconInjectorRunning: boolean
+  activeApInterface: string
+  activeApDriver: string
+  activeUplinkInterface: string
+  lastError: string | null
+  startedAt: string | null
+  hardening: HardeningStatus
+  connectedStations: ConnectedStation_Serialize[]
+}
+
+export type ApSlotConfig = {
+  id: string
+  label: string
+  ssid: string
+  password: string
+  bssid: string
+  subnet: string
+  hidden: boolean
+  fixed: boolean
+  enabled: boolean
+  brandId: string
+  proxyGroup: string
+}
+
+export type ApStateSnapshot =
+  | ApStateSnapshot_Serialize
+  | ApStateSnapshot_Deserialize
+
+export type ApStateSnapshot_Deserialize = {
+  config: ApConfig_Deserialize
+  nics: WirelessNicInfo[]
+  status: ApRuntimeStatus_Deserialize
+  scannedWifis: ScannedWifiFingerprint[]
+  brands: RouterBrandTemplate[]
+}
+
+export type ApStateSnapshot_Serialize = {
+  config: ApConfig_Serialize
+  nics: WirelessNicInfo[]
+  status: ApRuntimeStatus_Serialize
+  scannedWifis: ScannedWifiFingerprint[]
+  brands: RouterBrandTemplate[]
+}
+
 export type AutoProxy = {
   enable: boolean
   url: string
+}
+
+export type CaptureSettings =
+  | CaptureSettings_Serialize
+  | CaptureSettings_Deserialize
+
+export type CaptureSettings_Deserialize = {
+  enabled: boolean
+  mitmEnabled: boolean
+  mitmPort: number
+  blockQuic: boolean
+  blockDot?: boolean
+  blockDoh?: boolean
+}
+
+export type CaptureSettings_Serialize = {
+  enabled: boolean
+  mitmEnabled: boolean
+  mitmPort: number
+  blockQuic: boolean
+  blockDot: boolean
+  blockDoh: boolean
 }
 
 export type ClashInfo = ClashInfo_Serialize | ClashInfo_Deserialize
@@ -241,6 +404,32 @@ export type CommandFailure_Serialize = {
   operation?: FailedOperation
 }
 
+export type ConnectedStation =
+  | ConnectedStation_Serialize
+  | ConnectedStation_Deserialize
+
+export type ConnectedStation_Deserialize = {
+  mac: string
+  ip: string
+  hostname: string
+  interface: string
+  signalDbm?: number | null
+  rxBytes: number
+  txBytes: number
+  mitmEnabled: boolean
+}
+
+export type ConnectedStation_Serialize = {
+  mac: string
+  ip: string
+  hostname: string
+  interface: string
+  signalDbm: number | null
+  rxBytes: number
+  txBytes: number
+  mitmEnabled: boolean
+}
+
 /**  Why the Core is not running, kept until a Core starts again. */
 export type CoreFailure =
   | { kind: 'startFailed'; detail: string }
@@ -256,9 +445,20 @@ export type DelayHistory = {
   delay: number
 }
 
+export type DnsHostOverride = {
+  domain: string
+  ip: string
+}
+
 export type DnsOverrideOutcome =
   | { status: 'applied' }
   | { status: 'confirmation_required'; source: string }
+
+export type DnsSettings = {
+  upstreams: string[]
+  hosts: DnsHostOverride[]
+  logQueries: boolean
+}
 
 /**
  *  Same wire shape as the updater plugin's JS `DownloadEvent`, plus `Installing` when the
@@ -312,6 +512,16 @@ export type FailedOperation =
   | 'systemProxyDisable'
   | 'systemProxyRestore'
   | 'systemProxyGuard'
+
+export type HardeningStatus = {
+  ipv6Blocked: boolean
+  macBssidAligned: boolean
+  nmUnmanaged: boolean
+  multiBssLaaValid: boolean
+  factoryMac: string
+  activePrimaryMac: string
+  activeHiddenBssid: string
+}
 
 /**  Define the `profiles.yaml` schema */
 export type IProfiles = IProfiles_Serialize | IProfiles_Deserialize
@@ -1004,6 +1214,20 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+export type RouterBrandTemplate = {
+  id: string
+  name: string
+  vendor: string
+  ouiPrefixes: string[]
+  ssidPatterns: string[]
+  defaultSubnetPrefix: string
+  defaultCountry: string
+  wpsManufacturer: string
+  wpsModel: string
+  vendorIeHex: string
+  regions: string[]
+}
+
 export type RunStateView = RunStateView_Serialize | RunStateView_Deserialize
 
 export type RunStateView_Deserialize = {
@@ -1040,6 +1264,25 @@ export type SaveProxyPortsOutcome =
   | { status: 'saved' }
   | { status: 'conflict'; port: number; transport: ListenerTransport }
 
+export type ScannedWifiFingerprint = {
+  ssid: string
+  bssid: string
+  vendor: string
+  frequencyMhz: number
+  channel: number
+  band: string
+  channelWidth: string
+  rssiDbm: number
+  signalPercent: number
+  security: string
+  countryCode: string
+  hidden: boolean
+  wpsInfo: string
+  vendorIeSummary: string
+  mode: string
+  lastSeen: string
+}
+
 /**  Why the Service was unavailable when the core fell back to Sidecar. */
 export type ServiceFallbackNotice =
   | { kind: 'unavailable' }
@@ -1072,6 +1315,27 @@ export type SidecarFailureSnapshot_Deserialize = {
 export type SidecarFailureSnapshot_Serialize = {
   revision: number
   detail: string | null
+}
+
+export type SimulatedWifiEntry = {
+  id: string
+  ssid: string
+  bssid: string
+  vendor: string
+  channel: number
+  band: string
+  rssiDbm: number
+  security: string
+  countryCode: string
+  wpsModel: string
+  vendorIeHex: string
+  enabled: boolean
+}
+
+export type StaticLease = {
+  mac: string
+  ip: string
+  hostname: string
 }
 
 export type SystemInfo = {
@@ -1160,6 +1424,18 @@ export type VergeEventPayloads_Serialize = {
 export type WebDavFile = {
   href: string
   last_modified: string
+}
+
+export type WirelessNicInfo = {
+  name: string
+  driver: string
+  phy: string
+  factoryMac: string
+  currentMac: string
+  isUsb: boolean
+  isSupportedAp: boolean
+  isUplink: boolean
+  operState: string
 }
 
 export type YamlMapping = { [key in string]: JsonValue }
