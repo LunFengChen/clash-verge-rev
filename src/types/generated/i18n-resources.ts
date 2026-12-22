@@ -151,6 +151,8 @@ export interface TranslationResources {
         nicsHint: string
         nicUsb: string
         pinIp: string
+        renameClient: string
+        renameHint: string
         roles: {
           hidden: string
           primary: string

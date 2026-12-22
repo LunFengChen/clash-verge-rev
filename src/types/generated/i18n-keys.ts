@@ -37,6 +37,8 @@ export const translationKeys = [
   'ap.overview.setAsAp',
   'ap.overview.setAsUplink',
   'ap.overview.pinIp',
+  'ap.overview.renameClient',
+  'ap.overview.renameHint',
   'ap.overview.blockClient',
   'ap.overview.unblockClient',
   'ap.overview.interfaces',

@@ -149,6 +149,7 @@ pub fn render_dnsmasq_conf(cfg: &ApConfig) -> String {
     let _ = writeln!(out, "no-poll");
     let _ = writeln!(out, "dhcp-authoritative");
     let _ = writeln!(out, "dhcp-leasefile=/run/clash-verge-ap/dnsmasq.leases");
+    let _ = writeln!(out, "dhcp-script=/run/clash-verge-ap/dhcp-meta.sh");
     if cfg.dns.log_queries {
         let _ = writeln!(out, "log-queries");
         let _ = writeln!(out, "log-facility=/run/clash-verge-ap/dnsmasq.log");

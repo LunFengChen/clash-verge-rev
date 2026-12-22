@@ -47,6 +47,8 @@
     "setAsAp": "Use as AP",
     "setAsUplink": "Use as Uplink",
     "pinIp": "Pin IP",
+    "renameClient": "Set Device Alias",
+    "renameHint": "Letters, digits, -, _, . only (e.g. Pixel-7-Test). Also pins this device IP.",
     "blockClient": "Block",
     "unblockClient": "Unblock",
     "interfaces": "Radio Interfaces",

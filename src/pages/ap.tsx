@@ -7,6 +7,7 @@ import {
   ComputerRounded,
   ContentCopyRounded,
   DeleteOutlineRounded,
+  EditOutlined,
   ExpandLessRounded,
   ExpandMoreRounded,
   PeopleOutlineRounded,
@@ -67,7 +68,7 @@ import {
   alpha,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage } from '@/components/base'
@@ -195,84 +196,138 @@ const SignalCell = ({ dbm }: { dbm: number | null | undefined }) => {
   )
 }
 
-const ProxyTargetPicker = ({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string
-  value: string
-  options: ProxyOption[]
-  onChange: (next: string) => void
-}) => {
-  const normalized = value?.trim() ? value.trim() : FOLLOW_RULES_VALUE
-  const selected = options.find((opt) => opt.value === normalized) ?? {
-    value: normalized,
-    label: normalized,
-    section: '',
-  }
+const UptimeText = memo(
+  ({
+    startedAt,
+    running,
+    runningLabel,
+    stoppedLabel,
+  }: {
+    startedAt: string | null
+    running: boolean
+    runningLabel: string
+    stoppedLabel: string
+  }) => {
+    const [now, setNow] = useState(() => Date.now())
+    useEffect(() => {
+      if (!running) return
+      const timer = window.setInterval(() => setNow(Date.now()), 1000)
+      return () => window.clearInterval(timer)
+    }, [running])
 
-  return (
-    <Autocomplete
-      size="small"
-      fullWidth
-      freeSolo
-      disableClearable
-      options={options}
-      value={selected}
-      groupBy={(opt) => (typeof opt === 'string' ? '' : opt.section)}
-      getOptionLabel={(opt) => (typeof opt === 'string' ? opt : opt.label)}
-      isOptionEqualToValue={(opt, val) =>
-        opt.value === (typeof val === 'string' ? val : val.value)
-      }
-      onChange={(_, next) => {
-        if (typeof next === 'string') {
-          onChange(next.trim() || FOLLOW_RULES_VALUE)
-        } else if (next) {
-          onChange(next.value)
-        }
-      }}
-      renderOption={(props, opt) => {
-        const { key, ...rest } = props
-        return (
-          <Box component="li" key={key} {...rest}>
-            <Stack sx={{ minWidth: 0 }}>
-              <Typography variant="body2" noWrap>
-                {opt.label}
-              </Typography>
-              {opt.sublabel && (
-                <Typography variant="caption" color="text.secondary" noWrap>
-                  {opt.sublabel}
+    return (
+      <Typography variant="caption" sx={{ fontWeight: 600 }}>
+        {running
+          ? `${runningLabel} · ${formatUptime(startedAt, now)}`
+          : stoppedLabel}
+      </Typography>
+    )
+  },
+)
+
+const ProxyTargetPicker = memo(
+  ({
+    label,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string
+    value: string
+    options: ProxyOption[]
+    onChange: (next: string) => void
+  }) => {
+    const normalized = value?.trim() ? value.trim() : FOLLOW_RULES_VALUE
+    const allOptions = useMemo(() => {
+      if (options.some((opt) => opt.value === normalized)) return options
+      return [{ value: normalized, label: normalized, section: '' }, ...options]
+    }, [options, normalized])
+
+    const selected = useMemo(
+      () => allOptions.find((opt) => opt.value === normalized) ?? allOptions[0],
+      [allOptions, normalized],
+    )
+
+    const [query, setQuery] = useState('')
+    const [open, setOpen] = useState(false)
+
+    return (
+      <Autocomplete
+        size="small"
+        fullWidth
+        disableClearable
+        autoSelect={false}
+        autoHighlight={false}
+        selectOnFocus={false}
+        blurOnSelect
+        open={open}
+        onOpen={() => {
+          setQuery('')
+          setOpen(true)
+        }}
+        onClose={() => {
+          setOpen(false)
+          setQuery('')
+        }}
+        options={allOptions}
+        value={selected}
+        inputValue={open ? query : (selected?.label ?? normalized)}
+        onInputChange={(_, newInput, reason) => {
+          if (reason === 'input' || reason === 'clear') {
+            setQuery(newInput)
+          }
+        }}
+        groupBy={(opt) => opt.section}
+        getOptionLabel={(opt) => opt.label}
+        isOptionEqualToValue={(opt, val) => opt.value === val.value}
+        onChange={(_, next, reason) => {
+          if (reason === 'selectOption' && next) {
+            onChange(next.value)
+            setOpen(false)
+            setQuery('')
+          }
+        }}
+        renderOption={(props, opt) => {
+          const { key, ...rest } = props
+          return (
+            <Box component="li" key={key} {...rest}>
+              <Stack sx={{ minWidth: 0 }}>
+                <Typography variant="body2" noWrap>
+                  {opt.label}
                 </Typography>
-              )}
-            </Stack>
-          </Box>
-        )
-      }}
-      renderInput={(params) => (
-        <TextField
-          {...params}
-          label={label}
-          slotProps={{
-            ...params.slotProps,
-            input: {
-              ...params.slotProps.input,
-              startAdornment: (
-                <>
-                  <InputAdornment position="start">
-                    <AccountTreeOutlined fontSize="small" color="primary" />
-                  </InputAdornment>
-                  {params.slotProps.input.startAdornment}
-                </>
-              ),
-            },
-          }}
-        />
-      )}
-    />
-  )
-}
+                {opt.sublabel && (
+                  <Typography variant="caption" color="text.secondary" noWrap>
+                    {opt.sublabel}
+                  </Typography>
+                )}
+              </Stack>
+            </Box>
+          )
+        }}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            label={label}
+            slotProps={{
+              ...params.slotProps,
+              input: {
+                ...params.slotProps.input,
+                startAdornment: (
+                  <>
+                    <InputAdornment position="start">
+                      <AccountTreeOutlined fontSize="small" color="primary" />
+                    </InputAdornment>
+                    {params.slotProps.input.startAdornment}
+                  </>
+                ),
+              },
+            }}
+          />
+        )}
+      />
+    )
+  },
+)
 
 const Panel = ({
   title,
@@ -347,7 +402,6 @@ const ApPage = () => {
   const [draft, setDraft] = useState<ApConfig_Serialize | null>(null)
   const [loading, setLoading] = useState(false)
   const [scanning, setScanning] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
 
   const [visiblePwdIds, setVisiblePwdIds] = useState<Record<string, boolean>>(
     {},
@@ -358,6 +412,9 @@ const ApPage = () => {
   const [cloneTargetSlotId, setCloneTargetSlotId] = useState('')
   const [selectedWifi, setSelectedWifi] =
     useState<ScannedWifiFingerprint | null>(null)
+  const [renamingStation, setRenamingStation] =
+    useState<ConnectedStation_Serialize | null>(null)
+  const [renameInput, setRenameInput] = useState('')
   const [upstreamsText, setUpstreamsText] = useState('')
   const [newLease, setNewLease] = useState({ mac: '', ip: '', hostname: '' })
   const [newHost, setNewHost] = useState({ domain: '', ip: '' })
@@ -462,17 +519,17 @@ const ApPage = () => {
   const isRunning = snapshot?.status.running ?? false
 
   useEffect(() => {
-    if (!isRunning) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [isRunning])
-
-  useEffect(() => {
     if (tab !== 'hotspot') return
     let cancelled = false
     let busy = false
     const timer = window.setInterval(async () => {
-      if (busy || document.visibilityState !== 'visible') return
+      if (
+        busy ||
+        document.visibilityState !== 'visible' ||
+        document.activeElement?.tagName === 'INPUT'
+      ) {
+        return
+      }
       busy = true
       try {
         const next = await apGetState()
@@ -589,6 +646,31 @@ const ApPage = () => {
         },
       ],
     }
+    setDraft(updated)
+    void persistDraft(updated)
+  }
+
+  const handleSaveStationRename = () => {
+    if (!draft || !renamingStation || !renamingStation.ip) return
+    const cleanName = renameInput
+      .trim()
+      .replace(/\s+/g, '-')
+      .replace(/[^a-zA-Z0-9._-]/g, '')
+    const updated: ApConfig_Serialize = {
+      ...draft,
+      staticLeases: [
+        ...draft.staticLeases.filter(
+          (l) => l.mac.toLowerCase() !== renamingStation.mac.toLowerCase(),
+        ),
+        {
+          mac: renamingStation.mac,
+          ip: renamingStation.ip,
+          hostname: cleanName,
+        },
+      ],
+    }
+    setRenamingStation(null)
+    setRenameInput('')
     setDraft(updated)
     void persistDraft(updated)
   }
@@ -854,11 +936,12 @@ const ApPage = () => {
               : theme.palette.text.disabled,
           })}
         />
-        <Typography variant="caption" sx={{ fontWeight: 600 }}>
-          {isRunning
-            ? `${t('ap.hardware.status.running')} · ${formatUptime(status?.startedAt ?? null, now)}`
-            : t('ap.hardware.status.stopped')}
-        </Typography>
+        <UptimeText
+          startedAt={status?.startedAt ?? null}
+          running={isRunning}
+          runningLabel={t('ap.hardware.status.running')}
+          stoppedLabel={t('ap.hardware.status.stopped')}
+        />
       </Stack>
 
       {isDirty && (
@@ -1896,11 +1979,24 @@ const ApPage = () => {
                           )
                           const deviceTitle =
                             station.hostname ||
+                            station.mdnsName ||
                             (station.vendor &&
                             !station.vendor.startsWith('Randomized') &&
                             station.vendor !== 'Unknown Vendor'
                               ? station.vendor
-                              : station.ip || station.mac)
+                              : station.osHint || station.ip || station.mac)
+                          const subtitleParts = [
+                            station.osHint,
+                            station.mdnsName && station.mdnsName !== deviceTitle
+                              ? station.mdnsName
+                              : '',
+                            station.vendor &&
+                            station.vendor !== deviceTitle &&
+                            !station.vendor.startsWith('Randomized') &&
+                            station.vendor !== 'Unknown Vendor'
+                              ? station.vendor
+                              : '',
+                          ].filter(Boolean)
                           return (
                             <TableRow
                               key={`${station.interface}-${station.mac}`}
@@ -1936,6 +2032,16 @@ const ApPage = () => {
                                     label={station.bssSsid || station.interface}
                                     sx={{ height: 18, fontSize: '0.68rem' }}
                                   />
+                                  {station.osHint &&
+                                    station.osHint !== deviceTitle && (
+                                      <Chip
+                                        size="small"
+                                        color="info"
+                                        variant="outlined"
+                                        label={station.osHint}
+                                        sx={{ height: 18, fontSize: '0.66rem' }}
+                                      />
+                                    )}
                                   {station.isRandomMac && (
                                     <Chip
                                       size="small"
@@ -1953,13 +2059,13 @@ const ApPage = () => {
                                   {station.ip ? `${station.ip} · ` : ''}
                                   {station.mac}
                                 </Typography>
-                                {station.hostname && station.vendor && (
+                                {subtitleParts.length > 0 && (
                                   <Typography
                                     variant="caption"
                                     color="text.secondary"
                                     sx={{ display: 'block' }}
                                   >
-                                    {station.vendor}
+                                    {subtitleParts.join(' · ')}
                                   </Typography>
                                 )}
                               </TableCell>
@@ -1984,6 +2090,22 @@ const ApPage = () => {
                                   spacing={0.25}
                                   sx={{ justifyContent: 'flex-end' }}
                                 >
+                                  <Tooltip
+                                    title={t('ap.overview.renameClient')}
+                                  >
+                                    <span>
+                                      <IconButton
+                                        size="small"
+                                        disabled={loading || !station.ip}
+                                        onClick={() => {
+                                          setRenamingStation(station)
+                                          setRenameInput(station.hostname || '')
+                                        }}
+                                      >
+                                        <EditOutlined fontSize="small" />
+                                      </IconButton>
+                                    </span>
+                                  </Tooltip>
                                   <Tooltip title={t('ap.overview.pinIp')}>
                                     <span>
                                       <IconButton
@@ -2334,6 +2456,44 @@ const ApPage = () => {
           </Panel>
         )}
       </Stack>
+
+      <Dialog
+        open={Boolean(renamingStation)}
+        onClose={() => setRenamingStation(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>{t('ap.overview.renameClient')}</DialogTitle>
+        <DialogContent dividers>
+          {renamingStation && (
+            <Stack spacing={1.5}>
+              <Typography variant="caption" color="text.secondary" sx={mono}>
+                {renamingStation.ip} · {renamingStation.mac}
+              </Typography>
+              <TextField
+                autoFocus
+                fullWidth
+                size="small"
+                label={t('ap.network.dhcp.hostname')}
+                value={renameInput}
+                onChange={(e) => setRenameInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveStationRename()
+                }}
+                helperText={t('ap.overview.renameHint')}
+              />
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRenamingStation(null)}>
+            {t('ap.fingerprint.close')}
+          </Button>
+          <Button variant="contained" onClick={handleSaveStationRename}>
+            {t('ap.page.actions.save')}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         open={Boolean(selectedWifi)}

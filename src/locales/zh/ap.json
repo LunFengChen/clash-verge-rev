@@ -47,6 +47,8 @@
     "setAsAp": "设为 AP",
     "setAsUplink": "设为上行",
     "pinIp": "固定 IP",
+    "renameClient": "备注型号 / 设备名",
+    "renameHint": "仅支持字母、数字、-、_、.，例如 Pixel-7-Test（会自动固定该设备 IP）",
     "blockClient": "禁止上网",
     "unblockClient": "解除禁止",
     "interfaces": "射频接口",

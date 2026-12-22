@@ -143,6 +143,10 @@ pub struct ConnectedStation {
     #[serde(default)]
     pub vendor: String,
     #[serde(default)]
+    pub os_hint: String,
+    #[serde(default)]
+    pub mdns_name: String,
+    #[serde(default)]
     pub is_random_mac: bool,
     pub interface: String,
     #[serde(default)]

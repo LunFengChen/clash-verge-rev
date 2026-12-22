@@ -437,6 +437,8 @@ export type ConnectedStation_Deserialize = {
   ip: string
   hostname: string
   vendor?: string
+  osHint?: string
+  mdnsName?: string
   isRandomMac?: boolean
   interface: string
   bssSsid?: string
@@ -450,6 +452,8 @@ export type ConnectedStation_Serialize = {
   ip: string
   hostname: string
   vendor: string
+  osHint: string
+  mdnsName: string
   isRandomMac: boolean
   interface: string
   bssSsid: string

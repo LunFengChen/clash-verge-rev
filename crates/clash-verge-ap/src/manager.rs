@@ -696,6 +696,24 @@ if command -v iptables >/dev/null 2>&1 && iptables -nL DOCKER-USER >/dev/null 2>
   done
 fi
 
+# Install lightweight DHCP metadata hook (captures Option 60 vendor-class & Option 55 fingerprint)
+cat > "{RUNTIME_DIR}/dhcp-meta.sh" <<'DHCP_HOOK'
+#!/usr/bin/env bash
+action="${{1:-}}"
+mac="$(printf '%s' "${{2:-}}" | tr '[:upper:]' '[:lower:]')"
+ip="${{3:-}}"
+host="${{4:-}}"
+[ -z "$mac" ] && exit 0
+[ "$action" != "add" ] && [ "$action" != "old" ] && exit 0
+meta="{RUNTIME_DIR}/dhcp-meta.tsv"
+tmp="{RUNTIME_DIR}/dhcp-meta.tsv.tmp.$$"
+vc="$(printf '%s' "${{DNSMASQ_VENDOR_CLASS:-}}" | tr '\t\r\n' '   ')"
+opts="$(printf '%s' "${{DNSMASQ_REQUESTED_OPTIONS:-}}" | tr '\t\r\n' '   ')"
+shost="$(printf '%s' "${{DNSMASQ_SUPPLIED_HOSTNAME:-$host}}" | tr '\t\r\n' '   ')"
+{{ grep -v "^${{mac}}	" "$meta" 2>/dev/null || true; printf '%s\t%s\t%s\t%s\t%s\n' "$mac" "$ip" "$vc" "$opts" "$shost"; }} > "$tmp" && mv -f "$tmp" "$meta" && chmod 644 "$meta"
+DHCP_HOOK
+chmod 755 "{RUNTIME_DIR}/dhcp-meta.sh"
+
 # Start dnsmasq (DHCP + local DNS for associated clients)
 dnsmasq -x "{RUNTIME_DIR}/dnsmasq.pid" -C "{RUNTIME_DIR}/dnsmasq.conf"
 
@@ -1048,6 +1066,7 @@ fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
     }
 
     let leases = read_dhcp_leases();
+    let dhcp_meta = read_dhcp_meta();
     let arp = read_arp_table();
     let static_names: HashMap<String, String> = cfg
         .static_leases
@@ -1055,6 +1074,7 @@ fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
         .filter(|l| !l.hostname.is_empty())
         .map(|l| (l.mac.to_ascii_lowercase(), l.hostname.clone()))
         .collect();
+    let mdns_by_ip = collect_mdns_device_names();
 
     for station in &mut stations {
         if let Some((ip, hostname)) = leases.get(&station.mac) {
@@ -1063,16 +1083,145 @@ fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
         } else if let Some(ip) = arp.get(&station.mac) {
             station.ip.clone_from(ip);
         }
-        if station.hostname.is_empty()
-            && let Some(custom) = static_names.get(&station.mac)
-        {
+        if let Some(meta) = dhcp_meta.get(&station.mac) {
+            if station.hostname.is_empty() && !meta.hostname.is_empty() {
+                station.hostname.clone_from(&meta.hostname);
+            }
+            station.os_hint = infer_os_from_dhcp(&meta.vendor_class, &meta.req_opts);
+        }
+        // User-defined custom device alias in static leases always wins for display.
+        if let Some(custom) = static_names.get(&station.mac) {
             station.hostname.clone_from(custom);
+        }
+        if !station.ip.is_empty() {
+            if let Some(mdns) = mdns_by_ip.get(&station.ip) {
+                station.mdns_name.clone_from(mdns);
+            } else if let Some(resolved) = resolve_mdns_ip(&station.ip) {
+                station.mdns_name = resolved;
+            }
         }
         station.is_random_mac = is_laa_mac(&station.mac);
         station.vendor = lookup_oui_vendor(&station.mac);
     }
     stations.sort_by_key(|station| std::cmp::Reverse(station.signal_dbm.unwrap_or(-100)));
     stations
+}
+
+struct DhcpClientMeta {
+    vendor_class: String,
+    req_opts: String,
+    hostname: String,
+}
+
+fn read_dhcp_meta() -> HashMap<String, DhcpClientMeta> {
+    let mut map = HashMap::new();
+    let Ok(contents) = fs::read_to_string(format!("{RUNTIME_DIR}/dhcp-meta.tsv")) else {
+        return map;
+    };
+    for line in contents.lines() {
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 5 {
+            continue;
+        }
+        let mac = cols[0].trim().to_ascii_lowercase();
+        if mac.is_empty() {
+            continue;
+        }
+        map.insert(
+            mac,
+            DhcpClientMeta {
+                vendor_class: cols[2].trim().to_owned(),
+                req_opts: cols[3].trim().to_owned(),
+                hostname: cols[4].trim().to_owned(),
+            },
+        );
+    }
+    map
+}
+
+fn infer_os_from_dhcp(vendor_class: &str, req_opts: &str) -> String {
+    let vc = vendor_class.trim();
+    let vc_lower = vc.to_ascii_lowercase();
+    if let Some(ver) = vc_lower.strip_prefix("android-dhcp-") {
+        let clean = ver.trim();
+        if !clean.is_empty() {
+            return format!("Android {clean}");
+        }
+        return "Android".into();
+    }
+    if vc_lower.contains("android") {
+        return "Android".into();
+    }
+    if vc_lower.starts_with("msft") {
+        return "Windows".into();
+    }
+    if vc_lower.starts_with("dhcpcd") || vc_lower.starts_with("udhcp") {
+        return "Linux".into();
+    }
+    if !req_opts.is_empty() {
+        let opts: Vec<&str> = req_opts.split(',').map(str::trim).collect();
+        // Apple iOS / macOS DHCP Option 55 signature typically requests 1,121,3,6,15,114/108,119,252
+        if opts.contains(&"114") && opts.contains(&"119") && opts.contains(&"252") {
+            return "Apple iOS / macOS".into();
+        }
+        if opts.contains(&"43") && opts.contains(&"51") && opts.contains(&"58") && opts.contains(&"59") {
+            return "Android".into();
+        }
+        if opts.contains(&"249") && opts.contains(&"44") {
+            return "Windows".into();
+        }
+    }
+    String::new()
+}
+
+fn collect_mdns_device_names() -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let Ok(output) = Command::new("timeout")
+        .args(["1", "avahi-browse", "-r", "-p", "-t", "_device-info._tcp"])
+        .output()
+    else {
+        return map;
+    };
+    if !output.status.success() {
+        return map;
+    }
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if !line.starts_with("=;") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split(';').collect();
+        if cols.len() < 10 {
+            continue;
+        }
+        let ip = cols[7].trim();
+        let host = cols[6].trim().trim_end_matches(".local");
+        let txt = cols[9].trim();
+        let model = txt.split('"').find_map(|tok| tok.strip_prefix("model=")).unwrap_or("");
+        let label = match (host.is_empty(), model.is_empty()) {
+            (false, false) => format!("{host} ({model})"),
+            (false, true) => host.to_owned(),
+            (true, false) => model.to_owned(),
+            (true, true) => String::new(),
+        };
+        if !ip.is_empty() && !label.is_empty() {
+            map.insert(ip.to_owned(), label);
+        }
+    }
+    map
+}
+
+fn resolve_mdns_ip(ip: &str) -> Option<String> {
+    let output = Command::new("timeout")
+        .args(["0.4", "avahi-resolve-address", ip])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let host = stdout.split_whitespace().nth(1)?;
+    let clean = host.trim_end_matches(".local").trim();
+    (!clean.is_empty() && clean != ip).then(|| clean.to_owned())
 }
 
 fn run_iw_station_dump(iface: &str) -> Option<String> {
@@ -1108,6 +1257,8 @@ fn parse_iw_station_dump(dump: &str, iface: &str, out: &mut Vec<ConnectedStation
                     ip: String::new(),
                     hostname: String::new(),
                     vendor: String::new(),
+                    os_hint: String::new(),
+                    mdns_name: String::new(),
                     is_random_mac: false,
                     interface: iface.to_owned(),
                     bss_ssid: String::new(),
@@ -1173,6 +1324,8 @@ fn parse_station_dump(dump: &str, iface: &str, out: &mut Vec<ConnectedStation>) 
                 ip: String::new(),
                 hostname: String::new(),
                 vendor: String::new(),
+                os_hint: String::new(),
+                mdns_name: String::new(),
                 is_random_mac: false,
                 interface: iface.to_owned(),
                 bss_ssid: String::new(),
