@@ -4,9 +4,7 @@ use crate::model::ScannedWifiFingerprint;
 use chrono::Utc;
 use std::process::Command;
 
-/// Scans real nearby Wi-Fi networks using the uplink/scan interface (e.g. wlp68s0)
-/// so the USB AP interface is never interrupted.
-pub fn scan_nearby_wifis(scan_iface: &str) -> ApResult<Vec<ScannedWifiFingerprint>> {
+fn run_nmcli_scan(scan_iface: &str, rescan: &str) -> ApResult<String> {
     let mut cmd = Command::new("nmcli");
     cmd.args([
         "-t",
@@ -18,7 +16,7 @@ pub fn scan_nearby_wifis(scan_iface: &str) -> ApResult<Vec<ScannedWifiFingerprin
         "wifi",
         "list",
         "--rescan",
-        "yes",
+        rescan,
     ]);
     if !scan_iface.is_empty() {
         cmd.args(["ifname", scan_iface]);
@@ -26,12 +24,26 @@ pub fn scan_nearby_wifis(scan_iface: &str) -> ApResult<Vec<ScannedWifiFingerprin
 
     let output = cmd.output()?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(ApError::Scan(stderr.trim().to_owned()));
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(ApError::Scan(if stderr.is_empty() {
+            format!("nmcli wifi scan failed on interface `{scan_iface}`")
+        } else {
+            stderr
+        }));
     }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Scans real nearby Wi-Fi networks using the uplink/scan interface (e.g. wlp68s0)
+/// so the USB AP interface is never interrupted.
+pub fn scan_nearby_wifis(scan_iface: &str) -> ApResult<Vec<ScannedWifiFingerprint>> {
+    let stdout = match run_nmcli_scan(scan_iface, "yes") {
+        Ok(out) if !out.trim().is_empty() => out,
+        Ok(_) => run_nmcli_scan(scan_iface, "auto").unwrap_or_default(),
+        Err(first_err) => run_nmcli_scan(scan_iface, "auto").map_err(|_| first_err)?,
+    };
 
     let now = Utc::now().to_rfc3339();
-    let stdout = String::from_utf8_lossy(&output.stdout);
     let mut results = Vec::new();
 
     for line in stdout.lines() {

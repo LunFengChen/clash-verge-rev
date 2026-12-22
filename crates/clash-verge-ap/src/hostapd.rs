@@ -5,6 +5,38 @@ use std::fmt::Write as _;
 pub const HIDDEN_BSS_IFACE: &str = "cvap0";
 pub const MONITOR_INJECT_IFACE: &str = "monap0";
 
+/// Effective BSS slot list: uses `cfg.slots` when present, falling back to
+/// the legacy `[dynamic_slot, hidden_slot]` pair.
+pub fn effective_slots(cfg: &ApConfig) -> Vec<crate::model::ApSlotConfig> {
+    if !cfg.slots.is_empty() {
+        cfg.slots.clone()
+    } else {
+        vec![cfg.dynamic_slot.clone(), cfg.hidden_slot.clone()]
+    }
+}
+
+/// Active (enabled) slots paired with their kernel interface names:
+/// index 0 -> `cfg.ap_interface`, index 1.. -> `cvap0`, `cvap1`, ...
+pub fn active_slot_interfaces(cfg: &ApConfig) -> Vec<(String, crate::model::ApSlotConfig)> {
+    let all = effective_slots(cfg);
+    let mut active: Vec<crate::model::ApSlotConfig> = all.into_iter().filter(|s| s.enabled).collect();
+    if active.is_empty() {
+        active.push(cfg.dynamic_slot.clone());
+    }
+    active
+        .into_iter()
+        .enumerate()
+        .map(|(idx, slot)| {
+            let iface = if idx == 0 {
+                cfg.ap_interface.clone()
+            } else {
+                format!("cvap{}", idx - 1)
+            };
+            (iface, slot)
+        })
+        .collect()
+}
+
 /// Domain-based DoH endpoints. Hardcoded-IP DoH cannot be filtered here.
 const DOH_DOMAINS: &[&str] = &[
     "dns.google",
@@ -25,6 +57,20 @@ pub fn gateway_ip(subnet: &str) -> String {
     subnet.split('/').next().unwrap_or("192.168.1.1").to_owned()
 }
 
+/// Normalize a gateway CIDR such as `192.168.31.1/24` into its network CIDR
+/// (`192.168.31.0/24`) for Mihomo `SRC-IP-CIDR` matching.
+pub fn subnet_network_cidr(subnet: &str) -> Option<String> {
+    let (ip_str, prefix_str) = subnet.split_once('/').unwrap_or((subnet, "24"));
+    let ip: std::net::Ipv4Addr = ip_str.trim().parse().ok()?;
+    let prefix: u32 = prefix_str.trim().parse().ok()?;
+    if prefix > 32 {
+        return None;
+    }
+    let mask = if prefix == 0 { 0u32 } else { !0u32 << (32 - prefix) };
+    let network = std::net::Ipv4Addr::from(u32::from(ip) & mask);
+    Some(format!("{network}/{prefix}"))
+}
+
 pub fn dhcp_range(subnet: &str) -> (String, String) {
     let gw = gateway_ip(subnet);
     let prefix = gw.rsplit_once('.').map_or("192.168.1", |(p, _)| p);
@@ -34,10 +80,15 @@ pub fn dhcp_range(subnet: &str) -> (String, String) {
 pub fn render_hostapd_conf(cfg: &ApConfig, ctrl_group: u32) -> String {
     let hw_mode = if cfg.band == "2.4GHz" { "g" } else { "a" };
     let beacon_int = (u32::from(cfg.beacon_interval_ms) * 1000 / 1024).clamp(1, u32::from(u16::MAX)) as u16;
-    let brand_vendor_ie = builtin_router_brands()
-        .into_iter()
-        .find(|b| b.id == cfg.dynamic_slot.brand_id)
-        .map_or_else(String::new, |b| b.vendor_ie_hex);
+    let brands = builtin_router_brands();
+    let vendor_ie_for = |brand_id: &str| -> String {
+        brands
+            .iter()
+            .find(|b| b.id == brand_id)
+            .map_or_else(String::new, |b| b.vendor_ie_hex.clone())
+    };
+    let active_slots = active_slot_interfaces(cfg);
+    let isolate = u8::from(cfg.ap_isolate);
 
     let mut out = String::new();
     let _ = writeln!(out, "driver=nl80211");
@@ -61,37 +112,31 @@ pub fn render_hostapd_conf(cfg: &ApConfig, ctrl_group: u32) -> String {
     let _ = writeln!(out, "ctrl_interface=/run/clash-verge-ap/hostapd");
     let _ = writeln!(out, "ctrl_interface_group={ctrl_group}");
 
-    // Primary interface ALWAYS holds the dynamic visible SSID:
-    // mt76x2u has a known driver quirk when a hidden SSID is placed on the primary BSS.
-    let isolate = u8::from(cfg.ap_isolate);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "interface={}", cfg.ap_interface);
-    let _ = writeln!(out, "ssid={}", cfg.dynamic_slot.ssid);
-    let _ = writeln!(out, "bssid={}", cfg.dynamic_slot.bssid);
-    let _ = writeln!(out, "wpa_passphrase={}", cfg.dynamic_slot.password);
-    let _ = writeln!(out, "ap_isolate={isolate}");
-    if !brand_vendor_ie.is_empty() {
-        let _ = writeln!(out, "vendor_elements={brand_vendor_ie}");
-    }
-
-    // Secondary BSS holds the hidden management/control SSID configured in the panel.
-    if cfg.hidden_slot.enabled {
+    for (idx, (iface, slot)) in active_slots.iter().enumerate() {
         let _ = writeln!(out);
-        let _ = writeln!(out, "bss={HIDDEN_BSS_IFACE}");
-        let _ = writeln!(out, "ssid={}", cfg.hidden_slot.ssid);
-        let _ = writeln!(out, "bssid={}", cfg.hidden_slot.bssid);
-        // Security settings are per-BSS; the ones above the first `interface=`
-        // apply to the primary BSS only. Without repeating them here the
-        // secondary BSS is advertised as open despite having a passphrase.
-        let _ = writeln!(out, "wpa=2");
-        let _ = writeln!(out, "wpa_key_mgmt=WPA-PSK");
-        let _ = writeln!(out, "wpa_pairwise=CCMP");
-        let _ = writeln!(out, "rsn_pairwise=CCMP");
-        let _ = writeln!(out, "wpa_passphrase={}", cfg.hidden_slot.password);
-        if cfg.hidden_slot.hidden {
+        if idx == 0 {
+            let _ = writeln!(out, "interface={iface}");
+        } else {
+            let _ = writeln!(out, "bss={iface}");
+            let _ = writeln!(out, "ctrl_interface=/run/clash-verge-ap/hostapd");
+            let _ = writeln!(out, "ctrl_interface_group={ctrl_group}");
+            // Security settings are per-BSS in hostapd.
+            let _ = writeln!(out, "wpa=2");
+            let _ = writeln!(out, "wpa_key_mgmt=WPA-PSK");
+            let _ = writeln!(out, "wpa_pairwise=CCMP");
+            let _ = writeln!(out, "rsn_pairwise=CCMP");
+        }
+        let _ = writeln!(out, "ssid={}", slot.ssid);
+        let _ = writeln!(out, "bssid={}", slot.bssid);
+        let _ = writeln!(out, "wpa_passphrase={}", slot.password);
+        if slot.hidden {
             let _ = writeln!(out, "ignore_broadcast_ssid=1");
         }
         let _ = writeln!(out, "ap_isolate={isolate}");
+        let vendor_ie = vendor_ie_for(&slot.brand_id);
+        if !vendor_ie.is_empty() {
+            let _ = writeln!(out, "vendor_elements={vendor_ie}");
+        }
     }
 
     out
@@ -126,27 +171,13 @@ pub fn render_dnsmasq_conf(cfg: &ApConfig) -> String {
         let _ = writeln!(out, "address=/{}/{ip}", host.domain, ip = host.ip);
     }
 
-    let (start_a, end_a) = dhcp_range(&cfg.dynamic_slot.subnet);
-    let gw_a = gateway_ip(&cfg.dynamic_slot.subnet);
-    let _ = writeln!(out, "interface={}", cfg.ap_interface);
-    let _ = writeln!(
-        out,
-        "dhcp-range=interface:{},{start_a},{end_a},255.255.255.0,12h",
-        cfg.ap_interface
-    );
-    let _ = writeln!(out, "dhcp-option=interface:{},3,{gw_a}", cfg.ap_interface);
-    let _ = writeln!(out, "dhcp-option=interface:{},6,{gw_a}", cfg.ap_interface);
-
-    if cfg.hidden_slot.enabled {
-        let (start_b, end_b) = dhcp_range(&cfg.hidden_slot.subnet);
-        let gw_b = gateway_ip(&cfg.hidden_slot.subnet);
-        let _ = writeln!(out, "interface={HIDDEN_BSS_IFACE}");
-        let _ = writeln!(
-            out,
-            "dhcp-range=interface:{HIDDEN_BSS_IFACE},{start_b},{end_b},255.255.255.0,12h"
-        );
-        let _ = writeln!(out, "dhcp-option=interface:{HIDDEN_BSS_IFACE},3,{gw_b}");
-        let _ = writeln!(out, "dhcp-option=interface:{HIDDEN_BSS_IFACE},6,{gw_b}");
+    for (iface, slot) in active_slot_interfaces(cfg) {
+        let (start, end) = dhcp_range(&slot.subnet);
+        let gw = gateway_ip(&slot.subnet);
+        let _ = writeln!(out, "interface={iface}");
+        let _ = writeln!(out, "dhcp-range=interface:{iface},{start},{end},255.255.255.0,12h");
+        let _ = writeln!(out, "dhcp-option=interface:{iface},3,{gw}");
+        let _ = writeln!(out, "dhcp-option=interface:{iface},6,{gw}");
     }
 
     for lease in &cfg.static_leases {
@@ -160,71 +191,47 @@ pub fn render_dnsmasq_conf(cfg: &ApConfig) -> String {
     out
 }
 
-pub fn render_nftables_conf(cfg: &ApConfig, mihomo_tproxy_port: u16) -> String {
-    let ap_if = &cfg.ap_interface;
+pub fn render_nftables_conf(cfg: &ApConfig) -> String {
+    let ifaces: Vec<String> = active_slot_interfaces(cfg)
+        .into_iter()
+        .map(|(iface, _)| format!("\"{iface}\""))
+        .collect();
+    let if_set = ifaces.join(", ");
+    let mut oif_exclude = ifaces;
+    oif_exclude.push("\"Meta\"".into());
+    oif_exclude.push("\"Mihomo\"".into());
+    let oif_set = oif_exclude.join(", ");
 
     let mut out = String::new();
     let _ = writeln!(out, "table inet clash_verge_ap {{");
     let _ = writeln!(out, "  chain input {{");
     let _ = writeln!(out, "    type filter hook input priority 0; policy accept;");
     if cfg.block_ipv6 {
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} meta nfproto ipv6 drop"
-        );
+        let _ = writeln!(out, "    iifname {{ {if_set} }} meta nfproto ipv6 drop");
     }
     let _ = writeln!(out, "  }}");
 
     let _ = writeln!(out, "  chain forward {{");
     let _ = writeln!(out, "    type filter hook forward priority 0; policy accept;");
     for mac in &cfg.access.blocked_macs {
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} ether saddr {mac} drop"
-        );
+        let _ = writeln!(out, "    iifname {{ {if_set} }} ether saddr {mac} drop");
     }
     if cfg.block_ipv6 {
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} meta nfproto ipv6 drop"
-        );
+        let _ = writeln!(out, "    iifname {{ {if_set} }} meta nfproto ipv6 drop");
     }
     if cfg.capture.enabled && cfg.capture.block_quic {
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} udp dport 443 reject"
-        );
+        let _ = writeln!(out, "    iifname {{ {if_set} }} udp dport 443 reject");
     }
     if cfg.capture.enabled && cfg.capture.block_dot {
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} tcp dport 853 reject"
-        );
-    }
-    let _ = writeln!(out, "  }}");
-
-    let _ = writeln!(out, "  chain prerouting {{");
-    let _ = writeln!(out, "    type nat hook prerouting priority -100; policy accept;");
-    if cfg.capture.enabled && cfg.capture.mitm_enabled {
-        let port = cfg.capture.mitm_port;
-        let _ = writeln!(
-            out,
-            "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} tcp dport {{ 80, 443 }} redirect to :{port}"
-        );
-    } else if mihomo_tproxy_port > 0 {
-        let _ = writeln!(
-            out,
-            "    # Transparent proxy port configured for mihomo: {mihomo_tproxy_port}"
-        );
+        let _ = writeln!(out, "    iifname {{ {if_set} }} tcp dport 853 reject");
     }
     let _ = writeln!(out, "  }}");
 
     let _ = writeln!(out, "  chain postrouting {{");
     let _ = writeln!(out, "    type nat hook postrouting priority 100; policy accept;");
-    let _ = writeln!(
-        out,
-        "    iifname {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} oifname != {{ \"{ap_if}\", \"{HIDDEN_BSS_IFACE}\" }} masquerade"
-    );
+    // Preserve client source IPs when forwarding into Clash/Mihomo TUN devices
+    // so per-SSID `SRC-IP-CIDR` proxy routing rules can match each AP subnet.
+    let _ = writeln!(out, "    iifname {{ {if_set} }} oifname != {{ {oif_set} }} masquerade");
     let _ = writeln!(out, "  }}");
     let _ = writeln!(out, "}}");
 

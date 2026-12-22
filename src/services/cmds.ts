@@ -518,8 +518,9 @@ export async function apSaveConfig(config: ApConfig) {
 export async function apRotateIdentity(
   brandId: string | null,
   countryCode: string | null,
+  slotId?: string | null,
 ) {
-  return commands.apRotateIdentity(brandId, countryCode)
+  return commands.apRotateIdentity(brandId, countryCode, slotId ?? null)
 }
 
 export async function apScanNearby() {
@@ -533,8 +534,11 @@ export async function apSetEnvMode(
   return commands.apSetEnvMode(mode, regenerate)
 }
 
-export async function apCloneScannedFingerprint(bssid: string) {
-  return commands.apCloneScannedFingerprint(bssid)
+export async function apCloneScannedFingerprint(
+  bssid: string,
+  slotId?: string | null,
+) {
+  return commands.apCloneScannedFingerprint(bssid, slotId ?? null)
 }
 
 export async function apUpdateSimulatedWifis(entries: SimulatedWifiEntry[]) {

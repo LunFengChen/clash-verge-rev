@@ -187,10 +187,15 @@ export const commands = {
   apGetState: () => __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_get_state'),
   apSaveConfig: (config: ApConfig_Deserialize) =>
     __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_save_config', { config }),
-  apRotateIdentity: (brandId: string | null, countryCode: string | null) =>
+  apRotateIdentity: (
+    brandId: string | null,
+    countryCode: string | null,
+    slotId: string | null,
+  ) =>
     __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_rotate_identity', {
       brandId,
       countryCode,
+      slotId,
     }),
   apScanNearby: () =>
     __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_scan_nearby'),
@@ -199,9 +204,10 @@ export const commands = {
       mode,
       regenerate,
     }),
-  apCloneScannedFingerprint: (bssid: string) =>
+  apCloneScannedFingerprint: (bssid: string, slotId: string | null) =>
     __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_clone_scanned_fingerprint', {
       bssid,
+      slotId,
     }),
   apUpdateSimulatedWifis: (entries: SimulatedWifiEntry[]) =>
     __TAURI_INVOKE<ApStateSnapshot_Serialize>('ap_update_simulated_wifis', {
@@ -222,6 +228,12 @@ export type ApConfig_Deserialize = {
   apInterface: string
   scanInterface: string
   uplinkInterface: string
+  /**
+   *  Stable hardware keys matching `WirelessNicInfo.device_key`, so the
+   *  selected adapter is recognized even when its `wlx*` name changes.
+   */
+  apDeviceKey?: string
+  uplinkDeviceKey?: string
   countryCode: string
   band: string
   channel: number
@@ -234,6 +246,11 @@ export type ApConfig_Deserialize = {
   beaconIntervalMs: number
   dynamicSlot: ApSlotConfig
   hiddenSlot: ApSlotConfig
+  /**
+   *  Generalized multi-BSS slot list (supports 1..N BSSIDs).
+   *  When empty (legacy configs), hydrated from `[dynamic_slot, hidden_slot]`.
+   */
+  slots?: ApSlotConfig[]
   simulatedWifis: SimulatedWifiEntry[]
   capture: CaptureSettings_Deserialize
   dns?: DnsSettings
@@ -245,6 +262,12 @@ export type ApConfig_Serialize = {
   apInterface: string
   scanInterface: string
   uplinkInterface: string
+  /**
+   *  Stable hardware keys matching `WirelessNicInfo.device_key`, so the
+   *  selected adapter is recognized even when its `wlx*` name changes.
+   */
+  apDeviceKey: string
+  uplinkDeviceKey: string
   countryCode: string
   band: string
   channel: number
@@ -257,6 +280,11 @@ export type ApConfig_Serialize = {
   beaconIntervalMs: number
   dynamicSlot: ApSlotConfig
   hiddenSlot: ApSlotConfig
+  /**
+   *  Generalized multi-BSS slot list (supports 1..N BSSIDs).
+   *  When empty (legacy configs), hydrated from `[dynamic_slot, hidden_slot]`.
+   */
+  slots: ApSlotConfig[]
   simulatedWifis: SimulatedWifiEntry[]
   capture: CaptureSettings_Serialize
   dns: DnsSettings
@@ -339,8 +367,6 @@ export type CaptureSettings =
 
 export type CaptureSettings_Deserialize = {
   enabled: boolean
-  mitmEnabled: boolean
-  mitmPort: number
   blockQuic: boolean
   blockDot?: boolean
   blockDoh?: boolean
@@ -348,8 +374,6 @@ export type CaptureSettings_Deserialize = {
 
 export type CaptureSettings_Serialize = {
   enabled: boolean
-  mitmEnabled: boolean
-  mitmPort: number
   blockQuic: boolean
   blockDot: boolean
   blockDoh: boolean
@@ -412,22 +436,26 @@ export type ConnectedStation_Deserialize = {
   mac: string
   ip: string
   hostname: string
+  vendor?: string
+  isRandomMac?: boolean
   interface: string
+  bssSsid?: string
   signalDbm?: number | null
   rxBytes: number
   txBytes: number
-  mitmEnabled: boolean
 }
 
 export type ConnectedStation_Serialize = {
   mac: string
   ip: string
   hostname: string
+  vendor: string
+  isRandomMac: boolean
   interface: string
+  bssSsid: string
   signalDbm: number | null
   rxBytes: number
   txBytes: number
-  mitmEnabled: boolean
 }
 
 /**  Why the Core is not running, kept until a Core starts again. */
@@ -518,6 +546,7 @@ export type HardeningStatus = {
   macBssidAligned: boolean
   nmUnmanaged: boolean
   multiBssLaaValid: boolean
+  apAdapterMissing: boolean
   factoryMac: string
   activePrimaryMac: string
   activeHiddenBssid: string
@@ -1430,12 +1459,23 @@ export type WirelessNicInfo = {
   name: string
   driver: string
   phy: string
+  /**
+   *  Stable hardware identity (`usb:vid:pid` or `pci:vid:pid`) used to
+   *  survive interface renames (`wlx*` embeds whatever MAC udev saw).
+   */
+  deviceKey: string
   factoryMac: string
   currentMac: string
   isUsb: boolean
+  isBuiltin: boolean
+  busType: string
   isSupportedAp: boolean
+  maxApBss: number
   isUplink: boolean
+  nmManaged: boolean
   operState: string
+  ipv4: string
+  connectedSsid: string
 }
 
 export type YamlMapping = { [key in string]: JsonValue }

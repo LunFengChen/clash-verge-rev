@@ -15,7 +15,7 @@ use clash_verge_config_render::{
     ChainItem, ChainType, RenderProfile, RenderSettings, RenderedConfig, ResultLog, SeqMap, render,
 };
 use parking_lot::Mutex;
-use serde_yaml_ng::Mapping;
+use serde_yaml_ng::{Mapping, Sequence, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::fs;
@@ -259,7 +259,7 @@ pub async fn render_runtime_config(
     );
     let dns_config = read_dns_settings(dns_override.enabled).await;
     let RenderedConfig {
-        config,
+        mut config,
         exists_keys,
         logs,
         discarded_keys,
@@ -270,7 +270,74 @@ pub async fn render_runtime_config(
         clash_verge_profile_script::execute,
     )
     .await;
+    inject_ap_proxy_rules(&mut config);
     notify_discarded_keys(discarded_keys);
 
     Ok((config, exists_keys, logs, dns_override))
+}
+
+fn collect_valid_proxy_targets(config: &Mapping) -> HashSet<std::string::String> {
+    let mut valid = HashSet::from([
+        "DIRECT".to_owned(),
+        "REJECT".to_owned(),
+        "REJECT-DROP".to_owned(),
+        "PASS".to_owned(),
+        "GLOBAL".to_owned(),
+    ]);
+    for section in ["proxy-groups", "proxies"] {
+        if let Some(items) = config
+            .get(Value::String(section.to_owned()))
+            .and_then(Value::as_sequence)
+        {
+            for item in items {
+                if let Some(name) = item
+                    .as_mapping()
+                    .and_then(|m| m.get(Value::String("name".to_owned())))
+                    .and_then(Value::as_str)
+                {
+                    valid.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    valid
+}
+
+/// Prepend per-SSID `SRC-IP-CIDR` rules from Wireless AP settings so each AP
+/// subnet can be pinned to a specific Clash proxy group, chain, or node.
+fn inject_ap_proxy_rules(config: &mut Mapping) {
+    let Ok(dir) = dirs::app_home_dir() else {
+        return;
+    };
+    let ap_rules = clash_verge_ap::ApManager::global(&dir).proxy_routing_rules();
+    if ap_rules.is_empty() {
+        return;
+    }
+    let valid_targets = collect_valid_proxy_targets(config);
+    let mut prepend = Vec::new();
+    for (cidr, target) in ap_rules {
+        if !valid_targets.contains(&target) {
+            continue;
+        }
+        prepend.push(Value::String(format!("SRC-IP-CIDR,{cidr},{target},no-resolve")));
+    }
+    if prepend.is_empty() {
+        return;
+    }
+
+    let rules_key = Value::String("rules".to_owned());
+    let mut merged = Sequence::with_capacity(prepend.len() + 16);
+    for rule in prepend {
+        if !merged.contains(&rule) {
+            merged.push(rule);
+        }
+    }
+    if let Some(existing) = config.get(&rules_key).and_then(Value::as_sequence) {
+        for rule in existing {
+            if !merged.contains(rule) {
+                merged.push(rule.clone());
+            }
+        }
+    }
+    config.insert(rules_key, Value::Sequence(merged));
 }

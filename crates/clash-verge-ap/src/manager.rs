@@ -1,20 +1,21 @@
 use crate::beacon::build_beacon_frame;
 use crate::error::{ApError, ApResult};
 use crate::hostapd::{
-    HIDDEN_BSS_IFACE, MONITOR_INJECT_IFACE, gateway_ip, render_dnsmasq_conf, render_hostapd_conf, render_nftables_conf,
-    should_inject_fake_beacons,
+    MONITOR_INJECT_IFACE, active_slot_interfaces, effective_slots, gateway_ip, render_dnsmasq_conf,
+    render_hostapd_conf, render_nftables_conf, should_inject_fake_beacons, subnet_network_cidr,
 };
 use crate::identity::{
-    builtin_router_brands, derive_secondary_laa_bssid, generate_bssid_from_oui, generate_simulated_wifis,
-    generate_ssid_from_pattern, is_laa_mac, pick_hidden_subnet, pick_non_conflicting_subnet,
+    builtin_router_brands, derive_laa_bssid_for_index, derive_secondary_laa_bssid, generate_bssid_from_oui,
+    generate_simulated_wifis, generate_ssid_from_pattern, is_laa_mac, lookup_oui_vendor, pick_hidden_subnet,
+    pick_non_conflicting_subnet,
 };
 use crate::model::{
     AccessSettings, ApConfig, ApEnvironmentMode, ApRuntimeStatus, ApSlotConfig, ApStateSnapshot, CaptureSettings,
     ConnectedStation, DnsSettings, HardeningStatus, ScannedWifiFingerprint, SimulatedWifiEntry,
 };
 use crate::nic::{
-    NM_UNMANAGED_CONF_PATH, check_ipv6_disabled, check_nm_unmanaged, detect_wireless_nics, pick_default_ap_nic,
-    pick_default_uplink_nic, render_nm_unmanaged_conf,
+    NM_UNMANAGED_CONF_PATH, check_ipv6_disabled, check_nm_unmanaged, detect_wireless_nics, iface_exists,
+    pick_default_ap_nic, pick_default_uplink_nic, pick_scan_nic, render_nm_unmanaged_conf, resolve_interface,
 };
 use crate::scanner::scan_nearby_wifis;
 use chrono::Utc;
@@ -68,11 +69,13 @@ impl ApManager {
         }
     }
 
-    pub fn snapshot(&self) -> ApStateSnapshot {
+    /// Auto-fill empty interfaces, then reconcile the configured names with
+    /// live hardware. `wlx*` interface names embed whatever MAC udev saw, so
+    /// they go stale whenever the MAC is reassigned (by us or by other tools);
+    /// the device keys (usb/pci vid:pid) survive that. Changes are persisted.
+    fn heal_interfaces(&self) {
         let nics = detect_wireless_nics();
         let mut inner = self.state.lock();
-
-        // Auto-fill interfaces if empty or missing.
         if inner.config.ap_interface.is_empty()
             && let Some(ap) = pick_default_ap_nic(&nics)
         {
@@ -86,6 +89,38 @@ impl ApManager {
         if inner.config.scan_interface.is_empty() {
             inner.config.scan_interface = inner.config.uplink_interface.clone();
         }
+        let mut changed = false;
+        {
+            let cfg = &mut inner.config;
+            let old_uplink = cfg.uplink_interface.clone();
+            let ap = &mut cfg.ap_interface;
+            let ap_key = &mut cfg.ap_device_key;
+            changed |= resolve_interface(&nics, ap, ap_key, true);
+            let uplink = &mut cfg.uplink_interface;
+            let uplink_key = &mut cfg.uplink_device_key;
+            changed |= resolve_interface(&nics, uplink, uplink_key, false);
+            // Keep scan_interface glued to the uplink when it was following it.
+            if cfg.scan_interface == old_uplink && cfg.uplink_interface != old_uplink {
+                cfg.scan_interface.clone_from(&cfg.uplink_interface);
+                changed = true;
+            }
+            if cfg.scan_interface.is_empty() {
+                cfg.scan_interface.clone_from(&cfg.uplink_interface);
+                changed = true;
+            }
+        }
+        if changed {
+            let path = inner.config_path.clone();
+            let cfg = inner.config.clone();
+            drop(inner);
+            let _ = persist_config(&path, &cfg);
+        }
+    }
+
+    pub fn snapshot(&self) -> ApStateSnapshot {
+        self.heal_interfaces();
+        let nics = detect_wireless_nics();
+        let mut inner = self.state.lock();
 
         inner.running = is_hostapd_running();
         inner.beacon_injector_running = is_beacon_injector_running();
@@ -101,9 +136,19 @@ impl ApManager {
     }
 
     pub fn save_config(&self, mut next: ApConfig) -> ApResult<ApStateSnapshot> {
-        let secondary = derive_secondary_laa_bssid(&next.dynamic_slot.bssid);
-        if !secondary.is_empty() {
-            next.hidden_slot.bssid = secondary;
+        normalize_slots(&mut next);
+        // Pin the selected adapters to their hardware keys so later interface
+        // renames (`wlx*` renames with MAC) cannot lose them.
+        let nics = detect_wireless_nics();
+        if let Some(nic) = nics.iter().find(|n| n.name == next.ap_interface)
+            && !nic.device_key.is_empty()
+        {
+            next.ap_device_key.clone_from(&nic.device_key);
+        }
+        if let Some(nic) = nics.iter().find(|n| n.name == next.uplink_interface)
+            && !nic.device_key.is_empty()
+        {
+            next.uplink_device_key.clone_from(&nic.device_key);
         }
         validate_config(&next)?;
         let path = {
@@ -117,7 +162,12 @@ impl ApManager {
         Ok(self.snapshot())
     }
 
-    pub fn rotate_identity(&self, brand_id: Option<String>, country_code: Option<String>) -> ApResult<ApStateSnapshot> {
+    pub fn rotate_identity(
+        &self,
+        brand_id: Option<String>,
+        country_code: Option<String>,
+        slot_id: Option<String>,
+    ) -> ApResult<ApStateSnapshot> {
         let brands = builtin_router_brands();
         let salt = now_nanos();
         let brand = brand_id
@@ -130,21 +180,39 @@ impl ApManager {
         let new_bssid = generate_bssid_from_oui(oui, salt);
         let new_ssid = generate_ssid_from_pattern(pattern, salt ^ 0x55aa);
         let new_subnet = pick_non_conflicting_subnet(&brand.default_subnet_prefix, salt);
-        let new_hidden_subnet = pick_hidden_subnet(&new_subnet);
         let cc = country_code.unwrap_or_else(|| brand.default_country.clone());
 
         let (path, cfg_clone) = {
             let mut inner = self.state.lock();
-            inner.config.country_code.clone_from(&cc);
-            inner.config.dynamic_slot.brand_id.clone_from(&brand.id);
-            inner.config.dynamic_slot.ssid = new_ssid;
-            inner.config.hidden_slot.bssid = derive_secondary_laa_bssid(&new_bssid);
-            inner.config.dynamic_slot.bssid = new_bssid;
-            inner.config.dynamic_slot.subnet.clone_from(&new_subnet);
-            inner.config.hidden_slot.subnet = new_hidden_subnet;
-            let band = inner.config.band.clone();
-            let ch = inner.config.channel;
-            inner.config.simulated_wifis = generate_simulated_wifis(10, &cc, ch, &band, salt);
+            normalize_slots(&mut inner.config);
+            let target_idx = slot_id
+                .as_deref()
+                .and_then(|id| inner.config.slots.iter().position(|s| s.id == id))
+                .unwrap_or(0);
+
+            if target_idx == 0 {
+                inner.config.country_code.clone_from(&cc);
+                if let Some(primary) = inner.config.slots.get_mut(0) {
+                    primary.brand_id.clone_from(&brand.id);
+                    primary.ssid = new_ssid;
+                    primary.bssid.clone_from(&new_bssid);
+                    primary.subnet.clone_from(&new_subnet);
+                }
+                // Re-derive secondary LAA BSSIDs from the new primary BSSID so
+                // mt7612u-class hardware keeps radiating all secondary BSSs.
+                rederive_secondary_bssids(&mut inner.config.slots, &new_bssid);
+                let band = inner.config.band.clone();
+                let ch = inner.config.channel;
+                inner.config.simulated_wifis = generate_simulated_wifis(10, &cc, ch, &band, salt);
+            } else if let Some(slot) = inner.config.slots.get_mut(target_idx) {
+                slot.brand_id.clone_from(&brand.id);
+                slot.ssid = new_ssid;
+                slot.subnet = pick_non_conflicting_subnet(&brand.default_subnet_prefix, salt ^ (target_idx as u64));
+                if !is_laa_mac(&slot.bssid) {
+                    slot.bssid = new_bssid;
+                }
+            }
+            normalize_slots(&mut inner.config);
             (inner.config_path.clone(), inner.config.clone())
         };
         persist_config(&path, &cfg_clone)?;
@@ -152,19 +220,57 @@ impl ApManager {
         Ok(self.snapshot())
     }
 
+    /// Return `(network_cidr, proxy_target)` pairs for all enabled AP slots that
+    /// pin a specific Clash proxy group/chain/node (ignoring `FOLLOW_RULES` / empty).
+    pub fn proxy_routing_rules(&self) -> Vec<(String, String)> {
+        let cfg = self.state.lock().config.clone();
+        let mut rules = Vec::new();
+        for slot in effective_slots(&cfg) {
+            if !slot.enabled {
+                continue;
+            }
+            let target = slot.proxy_group.trim();
+            if target.is_empty() || target.eq_ignore_ascii_case("FOLLOW_RULES") {
+                continue;
+            }
+            if let Some(cidr) = subnet_network_cidr(&slot.subnet) {
+                rules.push((cidr, target.to_owned()));
+            }
+        }
+        rules
+    }
+
     pub fn scan_nearby(&self) -> ApResult<ApStateSnapshot> {
-        let scan_iface = {
+        self.heal_interfaces();
+        let nics = detect_wireless_nics();
+        let (preferred, ap_iface) = {
             let inner = self.state.lock();
-            if inner.config.scan_interface.is_empty() {
+            let pref = if inner.config.scan_interface.is_empty() {
                 inner.config.uplink_interface.clone()
             } else {
                 inner.config.scan_interface.clone()
-            }
+            };
+            (pref, inner.config.ap_interface.clone())
         };
+        let scan_iface = pick_scan_nic(&nics, &preferred, &ap_iface).map_or(preferred, |nic| nic.name.clone());
+        if scan_iface.is_empty() {
+            return Err(ApError::Scan(
+                "No managed wireless adapter available for scanning".into(),
+            ));
+        }
         let list = scan_nearby_wifis(&scan_iface)?;
-        {
+        let maybe_persist = {
             let mut inner = self.state.lock();
             inner.scanned_wifis = list;
+            if inner.config.scan_interface != scan_iface {
+                inner.config.scan_interface = scan_iface;
+                Some((inner.config_path.clone(), inner.config.clone()))
+            } else {
+                None
+            }
+        };
+        if let Some((path, cfg)) = maybe_persist {
+            let _ = persist_config(&path, &cfg);
         }
         Ok(self.snapshot())
     }
@@ -187,7 +293,7 @@ impl ApManager {
         Ok(self.snapshot())
     }
 
-    pub fn clone_scanned_fingerprint(&self, bssid: &str) -> ApResult<ApStateSnapshot> {
+    pub fn clone_scanned_fingerprint(&self, bssid: &str, slot_id: Option<String>) -> ApResult<ApStateSnapshot> {
         let target = {
             let inner = self.state.lock();
             inner
@@ -208,24 +314,25 @@ impl ApManager {
 
         let (path, cfg_clone) = {
             let mut inner = self.state.lock();
-            if !target.hidden && !target.ssid.starts_with('<') {
-                inner.config.dynamic_slot.ssid = target.ssid;
-            }
-            inner.config.hidden_slot.bssid = derive_secondary_laa_bssid(&cloned_bssid);
-            inner.config.dynamic_slot.bssid = cloned_bssid;
-            if target.band == "2.4GHz" || target.band == "5GHz" {
-                inner.config.band = target.band;
-                if target.channel > 0 {
-                    inner.config.channel = target.channel;
+            normalize_slots(&mut inner.config);
+            let target_idx = slot_id
+                .as_deref()
+                .and_then(|id| inner.config.slots.iter().position(|s| s.id == id))
+                .unwrap_or(0);
+
+            if let Some(slot) = inner.config.slots.get_mut(target_idx) {
+                if !target.hidden && !target.ssid.starts_with('<') {
+                    slot.ssid.clone_from(&target.ssid);
+                }
+                if target_idx == 0 {
+                    slot.bssid.clone_from(&cloned_bssid);
                 }
             }
-            if !target.country_code.is_empty() {
-                inner.config.country_code = target.country_code;
+            if target_idx == 0 {
+                rederive_secondary_bssids(&mut inner.config.slots, &cloned_bssid);
+                apply_scanned_radio_params(&mut inner.config, &target, salt);
             }
-            let cc = inner.config.country_code.clone();
-            let ch = inner.config.channel;
-            let band = inner.config.band.clone();
-            inner.config.simulated_wifis = generate_simulated_wifis(10, &cc, ch, &band, salt);
+            normalize_slots(&mut inner.config);
             (inner.config_path.clone(), inner.config.clone())
         };
         persist_config(&path, &cfg_clone)?;
@@ -246,14 +353,15 @@ impl ApManager {
 
     fn reapply_if_running(&self) -> ApResult<()> {
         if self.state.lock().running || is_hostapd_running() {
-            self.start_ap(0)?;
+            self.start_ap()?;
         }
         Ok(())
     }
 
-    pub fn start_ap(&self, mihomo_tproxy_port: u16) -> ApResult<ApStateSnapshot> {
+    pub fn start_ap(&self) -> ApResult<ApStateSnapshot> {
+        self.heal_interfaces();
         let cfg = self.state.lock().config.clone();
-        if cfg.ap_interface.is_empty() {
+        if cfg.ap_interface.is_empty() || !iface_exists(&cfg.ap_interface) {
             return Err(ApError::NoAdapter);
         }
 
@@ -262,7 +370,7 @@ impl ApManager {
 
         let hostapd_conf = render_hostapd_conf(&cfg, current_gid());
         let dnsmasq_conf = render_dnsmasq_conf(&cfg);
-        let nft_conf = render_nftables_conf(&cfg, mihomo_tproxy_port);
+        let nft_conf = render_nftables_conf(&cfg);
         let nm_conf = render_nm_unmanaged_conf();
 
         fs::write(staging_dir.join("hostapd.conf"), hostapd_conf)?;
@@ -317,6 +425,7 @@ impl ApManager {
     }
 
     pub fn stop_ap(&self) -> ApResult<ApStateSnapshot> {
+        self.heal_interfaces();
         let cfg = self.state.lock().config.clone();
         let factory_mac = detect_wireless_nics()
             .into_iter()
@@ -364,10 +473,40 @@ fn default_config() -> ApConfig {
     let primary_ssid = generate_ssid_from_pattern("WiFi-{HEX4}", 0x303);
     let hidden_ssid = default_hidden_ssid();
 
+    let dynamic_slot = ApSlotConfig {
+        id: "slot-1".into(),
+        label: "BSS #1".into(),
+        ssid: primary_ssid,
+        password: "xiaofeng77717".into(),
+        bssid: primary_bssid,
+        subnet: primary_subnet,
+        hidden: false,
+        fixed: false,
+        enabled: true,
+        brand_id: "xiaomi".into(),
+        proxy_group: "FOLLOW_RULES".into(),
+    };
+    let hidden_slot = ApSlotConfig {
+        id: "slot-2".into(),
+        label: "BSS #2".into(),
+        ssid: hidden_ssid,
+        password: "xiaofeng77717".into(),
+        bssid: hidden_bssid,
+        subnet: hidden_subnet,
+        hidden: true,
+        fixed: true,
+        enabled: true,
+        brand_id: "xiaomi".into(),
+        proxy_group: "DIRECT".into(),
+    };
+    let slots = vec![dynamic_slot.clone(), hidden_slot.clone()];
+
     ApConfig {
         ap_interface: ap_iface,
         scan_interface: uplink_iface.clone(),
         uplink_interface: uplink_iface,
+        ap_device_key: String::new(),
+        uplink_device_key: String::new(),
         country_code: "CN".into(),
         band: "5GHz".into(),
         channel: 149,
@@ -378,37 +517,12 @@ fn default_config() -> ApConfig {
         env_mode: ApEnvironmentMode::Real,
         broadcast_fake_beacons: true,
         beacon_interval_ms: 150,
-        dynamic_slot: ApSlotConfig {
-            id: "dynamic".into(),
-            label: "Dynamic Environment AP".into(),
-            ssid: primary_ssid,
-            password: "xiaofeng77717".into(),
-            bssid: primary_bssid,
-            subnet: primary_subnet,
-            hidden: false,
-            fixed: false,
-            enabled: true,
-            brand_id: "xiaomi".into(),
-            proxy_group: "GLOBAL".into(),
-        },
-        hidden_slot: ApSlotConfig {
-            id: "hidden".into(),
-            label: "Fixed Hidden Control AP".into(),
-            ssid: hidden_ssid,
-            password: "xiaofeng77717".into(),
-            bssid: hidden_bssid,
-            subnet: hidden_subnet,
-            hidden: true,
-            fixed: true,
-            enabled: true,
-            brand_id: "xiaomi".into(),
-            proxy_group: "DIRECT".into(),
-        },
+        dynamic_slot,
+        hidden_slot,
+        slots,
         simulated_wifis: generate_simulated_wifis(10, "CN", 149, "5GHz", 0xface_b00c),
         capture: CaptureSettings {
             enabled: false,
-            mitm_enabled: false,
-            mitm_port: 8080,
             block_quic: true,
             block_dot: true,
             block_doh: true,
@@ -430,6 +544,7 @@ fn build_runtime_status(inner: &ApManagerInner, nics: &[crate::model::WirelessNi
     let ipv6_blocked = check_ipv6_disabled(&inner.config.ap_interface);
     let nm_unmanaged = check_nm_unmanaged(&inner.config.ap_interface);
     let multi_bss_laa_valid = is_laa_mac(&inner.config.hidden_slot.bssid);
+    let ap_adapter_missing = !iface_exists(&inner.config.ap_interface);
 
     ApRuntimeStatus {
         running: inner.running,
@@ -444,6 +559,7 @@ fn build_runtime_status(inner: &ApManagerInner, nics: &[crate::model::WirelessNi
             mac_bssid_aligned,
             nm_unmanaged,
             multi_bss_laa_valid,
+            ap_adapter_missing,
             factory_mac,
             active_primary_mac: current_mac,
             active_hidden_bssid: inner.config.hidden_slot.bssid.clone(),
@@ -462,14 +578,48 @@ fn beacon_interval_tu(cfg: &ApConfig) -> u16 {
 }
 
 fn render_start_script(cfg: &ApConfig, stage: &Path) -> String {
+    use std::fmt::Write as _;
+
     let stage_str = stage.display();
+    let active_slots = active_slot_interfaces(cfg);
     let iface = &cfg.ap_interface;
-    let gw_a = gateway_ip(&cfg.dynamic_slot.subnet);
-    let gw_b = gateway_ip(&cfg.hidden_slot.subnet);
-    let primary_bssid = &cfg.dynamic_slot.bssid;
+    let primary_slot = active_slots.first().map_or(&cfg.dynamic_slot, |(_, s)| s);
+    let gw_a = gateway_ip(&primary_slot.subnet);
+    let primary_bssid = &primary_slot.bssid;
     let inject = should_inject_fake_beacons(cfg);
     let interval_ms = cfg.beacon_interval_ms.max(100);
     let channel = cfg.channel;
+    let tx_power_mbm = u32::from(cfg.tx_power_dbm.clamp(3, 30)) * 100;
+    let ipv6_val = if cfg.block_ipv6 { "1" } else { "0" };
+    let align_mac_cmd = if cfg.align_mac_bssid {
+        format!("ip link set dev \"{iface}\" address \"{primary_bssid}\" || true")
+    } else {
+        String::new()
+    };
+
+    let mut secondary_setup = String::new();
+    for (sec_iface, sec_slot) in active_slots.iter().skip(1) {
+        let gw = gateway_ip(&sec_slot.subnet);
+        let _ = writeln!(
+            secondary_setup,
+            r#"for _ in $(seq 1 10); do
+  if [ -d "/sys/class/net/{sec_iface}" ]; then
+    nmcli dev set "{sec_iface}" managed no 2>/dev/null || true
+    sysctl -w "net.ipv6.conf.{sec_iface}.disable_ipv6={ipv6_val}" >/dev/null 2>&1 || true
+    ip link set dev "{sec_iface}" up || true
+    ip addr replace "{gw}/24" dev "{sec_iface}" || true
+    break
+  fi
+  sleep 0.5
+done"#
+        );
+    }
+
+    let docker_ifaces = active_slots
+        .iter()
+        .map(|(ifname, _)| format!("\"{ifname}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
 
     format!(
         r#"#!/usr/bin/env bash
@@ -491,7 +641,9 @@ if [ -f "{RUNTIME_DIR}/hostapd.pid" ]; then kill "$(cat {RUNTIME_DIR}/hostapd.pi
 pkill -f "hostapd .*{iface}" 2>/dev/null || true
 sleep 1
 if command -v iw >/dev/null 2>&1; then
-  iw dev "{HIDDEN_BSS_IFACE}" del 2>/dev/null || true
+  for d in /sys/class/net/cvap*; do
+    [ -e "$d" ] && iw dev "$(basename "$d")" del 2>/dev/null || true
+  done
   iw dev "{MONITOR_INJECT_IFACE}" del 2>/dev/null || true
 fi
 
@@ -499,10 +651,10 @@ nmcli dev set "{iface}" managed no 2>/dev/null || true
 nmcli general reload conf 2>/dev/null || true
 rfkill unblock wifi 2>/dev/null || true
 
-# Disable IPv6 and align MAC with BSSID before starting hostapd
-sysctl -w "net.ipv6.conf.{iface}.disable_ipv6=1" >/dev/null 2>&1 || true
+# Configure IPv6 and align MAC with BSSID before starting hostapd
+sysctl -w "net.ipv6.conf.{iface}.disable_ipv6={ipv6_val}" >/dev/null 2>&1 || true
 ip link set dev "{iface}" down || true
-ip link set dev "{iface}" address "{primary_bssid}" || true
+{align_mac_cmd}
 ip link set dev "{iface}" up
 ip addr flush dev "{iface}" scope global || true
 ip addr replace "{gw_a}/24" dev "{iface}"
@@ -522,18 +674,14 @@ if [ "$started" != "1" ]; then
   exit 1
 fi
 
-# Wait for secondary hidden BSS and harden IPv6 on both interfaces
-for _ in $(seq 1 10); do
-  if [ -d "/sys/class/net/{HIDDEN_BSS_IFACE}" ]; then
-    nmcli dev set "{HIDDEN_BSS_IFACE}" managed no 2>/dev/null || true
-    sysctl -w "net.ipv6.conf.{HIDDEN_BSS_IFACE}.disable_ipv6=1" >/dev/null 2>&1 || true
-    ip link set dev "{HIDDEN_BSS_IFACE}" up || true
-    ip addr replace "{gw_b}/24" dev "{HIDDEN_BSS_IFACE}" || true
-    break
-  fi
-  sleep 0.5
-done
-sysctl -w "net.ipv6.conf.{iface}.disable_ipv6=1" >/dev/null 2>&1 || true
+# Apply configured TX power (in mBm)
+if command -v iw >/dev/null 2>&1; then
+  iw dev "{iface}" set txpower fixed {tx_power_mbm} 2>/dev/null || true
+fi
+
+# Wait for all secondary BSS interfaces and configure them
+{secondary_setup}
+sysctl -w "net.ipv6.conf.{iface}.disable_ipv6={ipv6_val}" >/dev/null 2>&1 || true
 
 # Enable IPv4 forwarding and load nftables rules
 sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
@@ -542,7 +690,7 @@ nft -f "{RUNTIME_DIR}/nftables.conf"
 
 # Docker sets the FORWARD policy to drop; allow AP clients through it.
 if command -v iptables >/dev/null 2>&1 && iptables -nL DOCKER-USER >/dev/null 2>&1; then
-  for src in "{iface}" "{HIDDEN_BSS_IFACE}"; do
+  for src in {docker_ifaces}; do
     iptables -C DOCKER-USER -i "$src" ! -o "$src" -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -i "$src" ! -o "$src" -j ACCEPT
     iptables -C DOCKER-USER -o "$src" ! -i "$src" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -o "$src" ! -i "$src" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   done
@@ -584,6 +732,11 @@ fi
 
 fn render_stop_script(cfg: &ApConfig, factory_mac: &str) -> String {
     let iface = &cfg.ap_interface;
+    let docker_ifaces = active_slot_interfaces(cfg)
+        .into_iter()
+        .map(|(ifname, _)| format!("\"{ifname}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
     let restore = if factory_mac.is_empty() {
         String::new()
     } else {
@@ -600,12 +753,15 @@ for f in beacon.pid dnsmasq.pid hostapd.pid; do
 done
 nft delete table inet clash_verge_ap 2>/dev/null || true
 if command -v iptables >/dev/null 2>&1; then
-  for src in "{iface}" "{HIDDEN_BSS_IFACE}"; do
+  for src in {docker_ifaces}; do
     iptables -D DOCKER-USER -i "$src" ! -o "$src" -j ACCEPT 2>/dev/null || true
     iptables -D DOCKER-USER -o "$src" ! -i "$src" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
   done
 fi
 if command -v iw >/dev/null 2>&1; then
+  for d in /sys/class/net/cvap*; do
+    [ -e "$d" ] && iw dev "$(basename "$d")" del 2>/dev/null || true
+  done
   iw dev "{MONITOR_INJECT_IFACE}" del 2>/dev/null || true
 fi
 sleep 0.5
@@ -687,18 +843,58 @@ fn pid_file_alive(path: &Path) -> bool {
     !pid.is_empty() && Path::new("/proc").join(pid).exists()
 }
 
+fn rederive_secondary_bssids(slots: &mut [ApSlotConfig], primary_bssid: &str) {
+    for (idx, slot) in slots.iter_mut().enumerate().skip(1) {
+        let derived = derive_laa_bssid_for_index(primary_bssid, idx);
+        if !derived.is_empty() {
+            slot.bssid = derived;
+        }
+    }
+}
+
+fn apply_scanned_radio_params(config: &mut ApConfig, target: &ScannedWifiFingerprint, salt: u64) {
+    if target.band == "2.4GHz" || target.band == "5GHz" {
+        config.band.clone_from(&target.band);
+        if target.channel > 0 {
+            config.channel = target.channel;
+        }
+    }
+    if !target.country_code.is_empty() {
+        config.country_code.clone_from(&target.country_code);
+    }
+    config.simulated_wifis = generate_simulated_wifis(10, &config.country_code, config.channel, &config.band, salt);
+}
+
+fn normalize_slots(config: &mut ApConfig) {
+    if config.slots.is_empty() {
+        config.slots = vec![config.dynamic_slot.clone(), config.hidden_slot.clone()];
+    }
+    let primary_bssid = config.slots.first().map_or_else(String::new, |s| s.bssid.clone());
+    for (idx, slot) in config.slots.iter_mut().enumerate() {
+        if slot.id.is_empty() {
+            slot.id = format!("slot-{}", idx + 1);
+        }
+        if slot.label.is_empty() {
+            slot.label = format!("BSS #{}", idx + 1);
+        }
+        if idx > 0 && slot.bssid.is_empty() && !primary_bssid.is_empty() {
+            slot.bssid = derive_laa_bssid_for_index(&primary_bssid, idx);
+        }
+    }
+    if let Some(first) = config.slots.first() {
+        config.dynamic_slot = first.clone();
+    }
+    if let Some(second) = config.slots.get(1) {
+        config.hidden_slot = second.clone();
+    }
+}
+
 fn load_config(path: &Path) -> Option<ApConfig> {
     let data = fs::read_to_string(path).ok()?;
     let mut config: ApConfig = serde_json::from_str(&data).ok()?;
-    let mut changed = false;
-    // The mt7612u only radiates a secondary BSSID derived from the primary
-    // address; rewrite stale independent addresses saved by older builds.
-    let secondary = derive_secondary_laa_bssid(&config.dynamic_slot.bssid);
-    if !secondary.is_empty() && !config.hidden_slot.bssid.eq_ignore_ascii_case(&secondary) {
-        config.hidden_slot.bssid = secondary;
-        changed = true;
-    }
-    if changed && let Ok(data) = serde_json::to_string_pretty(&config) {
+    let was_empty = config.slots.is_empty();
+    normalize_slots(&mut config);
+    if was_empty && let Ok(data) = serde_json::to_string_pretty(&config) {
         let _ = fs::write(path, data);
     }
     Some(config)
@@ -826,17 +1022,25 @@ fn now_nanos() -> u64 {
         .map_or(1, |d| d.as_nanos() as u64)
 }
 
-/// Reads associated stations from hostapd (control socket is group-accessible)
-/// and enriches them with DHCP leases and the ARP table.
+/// Reads associated stations from nl80211 (`iw dev <iface> station dump`,
+/// which works without root and covers secondary BSS interfaces like `cvap0`),
+/// falling back to `hostapd_cli` when `iw` is unavailable, and enriches them
+/// with DHCP leases and the ARP table.
 fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
     let ctrl_dir = format!("{RUNTIME_DIR}/hostapd");
     let mut stations = Vec::new();
-    for iface in [cfg.ap_interface.as_str(), HIDDEN_BSS_IFACE] {
+    for (iface, slot) in active_slot_interfaces(cfg) {
         if iface.is_empty() {
             continue;
         }
-        if let Some(dump) = run_hostapd_cli(&ctrl_dir, iface) {
-            parse_station_dump(&dump, iface, &mut stations);
+        let start_len = stations.len();
+        if let Some(dump) = run_iw_station_dump(&iface) {
+            parse_iw_station_dump(&dump, &iface, &mut stations);
+        } else if let Some(dump) = run_hostapd_cli(&ctrl_dir, &iface) {
+            parse_station_dump(&dump, &iface, &mut stations);
+        }
+        for sta in &mut stations[start_len..] {
+            sta.bss_ssid.clone_from(&slot.ssid);
         }
     }
     if stations.is_empty() {
@@ -845,6 +1049,13 @@ fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
 
     let leases = read_dhcp_leases();
     let arp = read_arp_table();
+    let static_names: HashMap<String, String> = cfg
+        .static_leases
+        .iter()
+        .filter(|l| !l.hostname.is_empty())
+        .map(|l| (l.mac.to_ascii_lowercase(), l.hostname.clone()))
+        .collect();
+
     for station in &mut stations {
         if let Some((ip, hostname)) = leases.get(&station.mac) {
             station.ip.clone_from(ip);
@@ -852,9 +1063,75 @@ fn collect_connected_stations(cfg: &ApConfig) -> Vec<ConnectedStation> {
         } else if let Some(ip) = arp.get(&station.mac) {
             station.ip.clone_from(ip);
         }
+        if station.hostname.is_empty()
+            && let Some(custom) = static_names.get(&station.mac)
+        {
+            station.hostname.clone_from(custom);
+        }
+        station.is_random_mac = is_laa_mac(&station.mac);
+        station.vendor = lookup_oui_vendor(&station.mac);
     }
     stations.sort_by_key(|station| std::cmp::Reverse(station.signal_dbm.unwrap_or(-100)));
     stations
+}
+
+fn run_iw_station_dump(iface: &str) -> Option<String> {
+    let binary = if Path::new("/usr/sbin/iw").exists() {
+        "/usr/sbin/iw"
+    } else if Path::new("/sbin/iw").exists() {
+        "/sbin/iw"
+    } else {
+        "iw"
+    };
+    let output = Command::new(binary)
+        .args(["dev", iface, "station", "dump"])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn parse_iw_station_dump(dump: &str, iface: &str, out: &mut Vec<ConnectedStation>) {
+    let mut current: Option<ConnectedStation> = None;
+    for raw_line in dump.lines() {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("Station ") {
+            if let Some(sta) = current.take() {
+                out.push(sta);
+            }
+            let mac = rest.split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+            if looks_like_mac(&mac) {
+                current = Some(ConnectedStation {
+                    mac,
+                    ip: String::new(),
+                    hostname: String::new(),
+                    vendor: String::new(),
+                    is_random_mac: false,
+                    interface: iface.to_owned(),
+                    bss_ssid: String::new(),
+                    signal_dbm: None,
+                    rx_bytes: 0,
+                    tx_bytes: 0,
+                });
+            }
+        } else if let Some(sta) = current.as_mut() {
+            if let Some(val) = line.strip_prefix("rx bytes:") {
+                sta.rx_bytes = val.trim().parse().unwrap_or(0);
+            } else if let Some(val) = line.strip_prefix("tx bytes:") {
+                sta.tx_bytes = val.trim().parse().unwrap_or(0);
+            } else if let Some(val) = line.strip_prefix("signal:") {
+                // e.g. "-47 [-50, -50] dBm" or "-47 dBm"
+                if let Some(first) = val.split_whitespace().next() {
+                    sta.signal_dbm = first.parse().ok();
+                }
+            }
+        }
+    }
+    if let Some(sta) = current.take() {
+        out.push(sta);
+    }
 }
 
 fn run_hostapd_cli(ctrl_dir: &str, iface: &str) -> Option<String> {
@@ -895,11 +1172,13 @@ fn parse_station_dump(dump: &str, iface: &str, out: &mut Vec<ConnectedStation>) 
                 mac,
                 ip: String::new(),
                 hostname: String::new(),
+                vendor: String::new(),
+                is_random_mac: false,
                 interface: iface.to_owned(),
+                bss_ssid: String::new(),
                 signal_dbm,
                 rx_bytes,
                 tx_bytes,
-                mitm_enabled: false,
             });
         }
     }

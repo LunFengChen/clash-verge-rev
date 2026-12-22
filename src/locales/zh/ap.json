@@ -4,13 +4,14 @@
     "actions": {
       "newEnvironment": "一键切换 Wi-Fi 环境",
       "refresh": "刷新",
-      "save": "应用修改",
+      "save": "保存并应用",
+      "discard": "还原",
       "start": "启动 AP",
       "stop": "停止 AP"
     }
   },
   "tabs": {
-    "overview": "概览",
+    "overview": "热点与终端",
     "wireless": "无线设置",
     "environment": "周边 Wi-Fi",
     "network": "网络服务"
@@ -36,6 +37,18 @@
     }
   },
   "overview": {
+    "nics": "无线网卡列表",
+    "nicsHint": "一眼对照内置网卡与外置 USB 网卡，可直接指定 AP 网卡或上行扫描网卡",
+    "nicBuiltin": "内置网卡",
+    "nicUsb": "USB 外置",
+    "nicRoleAp": "当前 AP 网卡",
+    "nicRoleUplink": "上行 / 扫描",
+    "nicRoleIdle": "未使用",
+    "setAsAp": "设为 AP",
+    "setAsUplink": "设为上行",
+    "pinIp": "固定 IP",
+    "blockClient": "禁止上网",
+    "unblockClient": "解除禁止",
     "interfaces": "射频接口",
     "stations": "关联终端",
     "stationsHint": "来自 hostapd 与 DHCP 租约的实时客户端，信号由强到弱",
@@ -49,7 +62,12 @@
       "channel": "信道",
       "security": "加密",
       "gateway": "网关",
+      "proxy": "Clash 出口",
       "state": "状态",
+      "type": "类型",
+      "driverPhy": "驱动 / PHY",
+      "ipSsid": "IP / 当前连接",
+      "actions": "操作",
       "signal": "信号",
       "hostname": "主机名",
       "mac": "MAC",
@@ -86,16 +104,30 @@
     }
   },
   "wireless": {
-    "hardware": "硬件",
-    "apAdapter": "USB AP 网卡",
+    "hardware": "硬件与网卡分配",
+    "apAdapter": "AP 发射网卡",
     "uplinkAdapter": "上行 / 扫描网卡",
     "supported": "支持 AP",
-    "uplinkTag": "上行",
+    "uplinkTag": "当前上行",
+    "builtinTag": "内置",
+    "usbTag": "USB",
+    "uplinkApWarning": "当前选择的 AP 网卡（{{iface}}）正是本机内置上行网卡，启动 AP 会导致本机断开当前 Wi-Fi。建议改选外置 USB 网卡。",
+    "adapterMissing": "网卡 {{iface}} 不存在。请重新插上或改选其他网卡。",
     "factoryMac": "出厂 MAC：{{mac}}",
     "primary": "主 SSID",
     "primaryHint": "对外可见、可一键轮换的 SSID",
     "hidden": "隐藏控制 SSID",
     "hiddenHint": "辅助 BSS，可独立控制是否广播 SSID",
+    "proxy": {
+      "label": "Clash 代理出口 / 链条",
+      "hint": "开启 Clash TUN 后，连入此 SSID 网段的设备流量将优先路由到指定代理组、链条或节点",
+      "followRules": "跟随 Clash 分流规则",
+      "direct": "DIRECT（直连）",
+      "reject": "REJECT（拒绝）",
+      "groupSection": "代理组",
+      "nodeSection": "代理链与节点",
+      "systemSection": "内置策略"
+    },
     "fields": {
       "ssid": "SSID",
       "password": "密码",
@@ -129,7 +161,9 @@
     "scan": "扫描附近",
     "scanning": "扫描中...",
     "regenerate": "重新生成",
-    "realHint": "通过 NetworkManager 使用上行网卡扫描，并从空中读取 radiotap 指纹。",
+    "realHint": "通过 NetworkManager 使用上行/扫描网卡扫描附近真实 Wi-Fi（自动避开 AP 专用网卡）。",
+    "scanAdapter": "扫描网卡",
+    "searchPlaceholder": "搜索 SSID / BSSID / 厂商...",
     "simulatedHint": "从监听接口广播模拟 Beacon，让这些 SSID 像真实邻居一样出现。",
     "broadcast": "广播假 Beacon",
     "empty": "暂无扫描结果。通过 {{iface}} 扫描即可查看真实 AP 指纹，点击任意一行查看详情。",
@@ -181,13 +215,9 @@
       "title": "加密流量与调试",
       "hint": "阻断绕过 DNS 的加密协议，让客户端流量保持可见。",
       "enabled": "启用以下规则",
-      "mitm": "将 TCP 80/443 重定向到本机 mitmproxy",
-      "mitmPort": "mitmproxy 端口",
-      "mitmWarning": "开启重定向后，本机必须运行 mitmproxy，否则客户端网页会打不开。",
       "blockQuic": "阻断 QUIC（UDP 443）",
       "blockDot": "阻断 DoT（TCP 853）",
-      "blockDoh": "黑洞常见 DoH 域名",
-      "caNote": "解密 HTTPS 需要客户端信任 mitmproxy 的 CA 证书。"
+      "blockDoh": "黑洞常见 DoH 域名"
     }
   },
   "fingerprint": {

@@ -1,6 +1,7 @@
 use crate::model::{RouterBrandTemplate, SimulatedWifiEntry};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Simple deterministic-free PRNG seeded from system clock + counter.
@@ -176,6 +177,40 @@ pub fn builtin_router_brands() -> Vec<RouterBrandTemplate> {
     ]
 }
 
+fn parse_oui_text(text: &str, map: &mut HashMap<String, String>) {
+    for line in text.lines() {
+        let Some((left, right)) = line.split_once("(hex)") else {
+            continue;
+        };
+        let key = left.trim().replace('-', ":").to_ascii_lowercase();
+        let vendor = right.trim();
+        if key.len() == 8 && !vendor.is_empty() {
+            map.entry(key).or_insert_with(|| vendor.to_owned());
+        }
+    }
+}
+
+fn system_oui_table() -> &'static HashMap<String, String> {
+    static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut map = HashMap::new();
+        let candidates = [
+            "/usr/share/ieee-data/oui.txt",
+            "/usr/share/hwdata/oui.txt",
+            "/usr/share/misc/oui.txt",
+        ];
+        for path in candidates {
+            if let Ok(text) = fs::read_to_string(path) {
+                parse_oui_text(&text, &mut map);
+                if !map.is_empty() {
+                    break;
+                }
+            }
+        }
+        map
+    })
+}
+
 pub fn lookup_oui_vendor(bssid: &str) -> String {
     let prefix = bssid.trim().to_ascii_lowercase();
     let oui = if prefix.len() >= 8 { &prefix[..8] } else { &prefix };
@@ -188,6 +223,9 @@ pub fn lookup_oui_vendor(bssid: &str) -> String {
 
     match oui {
         "00:1f:05" => "iTAS Technology (MT7612U Factory)".into(),
+        "3c:28:6d" | "f4:f5:d8" | "54:60:09" | "a4:77:33" | "94:eb:2c" | "d8:6c:63" | "70:3a:cb" => {
+            "Google, Inc.".into()
+        }
         "14:b5:cd" | "d4:6d:6d" | "a4:34:d9" => "Intel Corporate".into(),
         "ac:bc:32" | "f0:18:98" | "3c:22:fb" => "Apple, Inc.".into(),
         "b8:27:eb" | "dc:a6:32" => "Raspberry Pi Foundation".into(),
@@ -196,13 +234,41 @@ pub fn lookup_oui_vendor(bssid: &str) -> String {
         "c8:3a:35" | "d8:32:14" => "Tenda Technology".into(),
         "00:1a:2b" | "20:4e:7f" => "Linksys / Cisco".into(),
         _ => {
+            if let Some(vendor) = system_oui_table().get(oui) {
+                return vendor.clone();
+            }
             if is_laa_mac(bssid) {
-                "Locally Administered (LAA)".into()
+                "Randomized MAC (LAA)".into()
             } else {
                 "Unknown Vendor".into()
             }
         }
     }
+}
+
+/// Derive a distinct locally administered BSSID for secondary BSS `index` (1..=15)
+/// from the primary BSSID. Keeps the last five bytes identical (required by mt7612u)
+/// while varying the upper bits of the first octet with the LAA bit set.
+pub fn derive_laa_bssid_for_index(primary_bssid: &str, index: usize) -> String {
+    let mut parts: Vec<String> = primary_bssid
+        .trim()
+        .to_ascii_lowercase()
+        .split(':')
+        .map(str::to_owned)
+        .collect();
+    if parts.len() != 6 {
+        return String::new();
+    }
+    let Ok(first) = u8::from_str_radix(&parts[0], 16) else {
+        return String::new();
+    };
+    let step = ((index.max(1) as u8).wrapping_sub(1)) << 2;
+    let mut derived = ((first ^ step) | 0x02) & 0xfe;
+    if derived == first {
+        derived = ((first ^ 0x04 ^ step) | 0x02) & 0xfe;
+    }
+    parts[0] = format!("{derived:02x}");
+    parts.join(":")
 }
 
 pub fn is_laa_mac(mac: &str) -> bool {

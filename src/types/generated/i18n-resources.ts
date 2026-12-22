@@ -23,7 +23,9 @@ export interface TranslationResources {
         realHint: string
         regenerate: string
         scan: string
+        scanAdapter: string
         scanning: string
+        searchPlaceholder: string
         simulated: string
         simulatedHint: string
         title: string
@@ -85,12 +87,8 @@ export interface TranslationResources {
           blockDoh: string
           blockDot: string
           blockQuic: string
-          caNote: string
           enabled: string
           hint: string
-          mitm: string
-          mitmPort: string
-          mitmWarning: string
           title: string
         }
       }
@@ -104,14 +102,19 @@ export interface TranslationResources {
         stopped: string
       }
       overview: {
+        blockClient: string
         columns: {
+          actions: string
           bssid: string
           channel: string
+          driverPhy: string
           gateway: string
           hostname: string
           interface: string
           ip: string
+          ipSsid: string
           mac: string
+          proxy: string
           role: string
           rx: string
           security: string
@@ -119,6 +122,7 @@ export interface TranslationResources {
           ssid: string
           state: string
           tx: string
+          type: string
         }
         emptyStations: string
         hardening: string
@@ -139,10 +143,20 @@ export interface TranslationResources {
           factoryMac: string
           hiddenBssid: string
         }
+        nicBuiltin: string
+        nicRoleAp: string
+        nicRoleIdle: string
+        nicRoleUplink: string
+        nics: string
+        nicsHint: string
+        nicUsb: string
+        pinIp: string
         roles: {
           hidden: string
           primary: string
         }
+        setAsAp: string
+        setAsUplink: string
         states: {
           disabled: string
           down: string
@@ -152,9 +166,11 @@ export interface TranslationResources {
         stations: string
         stationsHint: string
         stoppedStations: string
+        unblockClient: string
       }
       page: {
         actions: {
+          discard: string
           newEnvironment: string
           refresh: string
           save: string
@@ -184,7 +200,9 @@ export interface TranslationResources {
         wireless: string
       }
       wireless: {
+        adapterMissing: string
         apAdapter: string
+        builtinTag: string
         factoryMac: string
         fields: {
           band: string
@@ -211,6 +229,16 @@ export interface TranslationResources {
         hiddenNote: string
         primary: string
         primaryHint: string
+        proxy: {
+          direct: string
+          followRules: string
+          groupSection: string
+          hint: string
+          label: string
+          nodeSection: string
+          reject: string
+          systemSection: string
+        }
         supported: string
         switches: {
           alignMac: string
@@ -218,7 +246,9 @@ export interface TranslationResources {
           blockIpv6: string
         }
         uplinkAdapter: string
+        uplinkApWarning: string
         uplinkTag: string
+        usbTag: string
       }
     }
     connections: {
