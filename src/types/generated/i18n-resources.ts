@@ -90,6 +90,8 @@ export interface TranslationResources {
           enabled: string
           hint: string
           title: string
+          transparent: string
+          transparentPort: string
         }
       }
       notices: {

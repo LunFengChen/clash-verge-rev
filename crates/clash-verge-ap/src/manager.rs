@@ -526,6 +526,8 @@ fn default_config() -> ApConfig {
             block_quic: true,
             block_dot: true,
             block_doh: true,
+            transparent: false,
+            transparent_port: 8464,
         },
         dns: DnsSettings::default(),
         static_leases: Vec::new(),
@@ -1001,6 +1003,11 @@ fn validate_config(cfg: &ApConfig) -> ApResult<()> {
             return Err(ApError::InvalidConfig(format!("`{mac}` is not a valid MAC address")));
         }
     }
+    if cfg.capture.transparent && cfg.capture.transparent_port == 0 {
+        return Err(ApError::InvalidConfig(
+            "transparent capture needs a non-zero transparent_port".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -1383,4 +1390,47 @@ fn read_arp_table() -> HashMap<String, String> {
         }
     }
     table
+}
+
+#[cfg(test)]
+mod transparent_tests {
+    use crate::hostapd::render_nftables_conf;
+    use crate::model::CaptureSettings;
+
+    use super::default_config;
+
+    fn capture(enabled: bool, transparent: bool) -> CaptureSettings {
+        CaptureSettings {
+            enabled,
+            block_quic: false,
+            block_dot: false,
+            block_doh: false,
+            transparent,
+            transparent_port: 8464,
+        }
+    }
+
+    #[test]
+    fn transparent_capture_redirects_client_ports() {
+        let mut cfg = default_config();
+        cfg.capture = capture(true, true);
+        let out = render_nftables_conf(&cfg);
+        assert!(out.contains("chain prerouting"), "{out}");
+        assert!(
+            out.contains("tcp dport { 80, 443 } redirect to :8464"),
+            "{out}"
+        );
+        // QUIC must always be rejected in transparent mode so it cannot
+        // bypass the TCP redirect.
+        assert!(out.contains("udp dport 443 reject"), "{out}");
+    }
+
+    #[test]
+    fn transparent_capture_ignored_when_capture_disabled() {
+        let mut cfg = default_config();
+        cfg.capture = capture(false, true);
+        let out = render_nftables_conf(&cfg);
+        assert!(!out.contains("chain prerouting"), "{out}");
+        assert!(!out.contains("udp dport 443 reject"), "{out}");
+    }
 }

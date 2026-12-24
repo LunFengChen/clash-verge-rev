@@ -177,6 +177,8 @@ export const translationKeys = [
   'ap.network.traffic.blockQuic',
   'ap.network.traffic.blockDot',
   'ap.network.traffic.blockDoh',
+  'ap.network.traffic.transparent',
+  'ap.network.traffic.transparentPort',
   'ap.fingerprint.title',
   'ap.fingerprint.close',
   'ap.fingerprint.clone',

@@ -219,7 +219,9 @@
       "enabled": "Enable these rules",
       "blockQuic": "Block QUIC (UDP 443)",
       "blockDot": "Block DoT (TCP 853)",
-      "blockDoh": "Sinkhole common DoH domains"
+      "blockDoh": "Sinkhole common DoH domains",
+      "transparent": "Transparent intercept (TCP 443/80 → local MITM)",
+      "transparentPort": "MITM listener port"
     }
   },
   "fingerprint": {

@@ -212,6 +212,21 @@ pub fn render_nftables_conf(cfg: &ApConfig) -> String {
     }
     let _ = writeln!(out, "  }}");
 
+    // Transparent MITM: push client TCP 443/80 into a local interceptor and
+    // drop QUIC/HTTP3 so it cannot bypass. Requires a listener on
+    // `transparent_port` (e.g. cve-2026-114015-capture -transparent) or the
+    // redirected traffic gets connection-refused.
+    if cfg.capture.enabled && cfg.capture.transparent {
+        let port = cfg.capture.transparent_port;
+        let _ = writeln!(out, "  chain prerouting {{");
+        let _ = writeln!(out, "    type nat hook prerouting priority dstnat; policy accept;");
+        let _ = writeln!(
+            out,
+            "    iifname {{ {if_set} }} tcp dport {{ 80, 443 }} redirect to :{port}"
+        );
+        let _ = writeln!(out, "  }}");
+    }
+
     let _ = writeln!(out, "  chain forward {{");
     let _ = writeln!(out, "    type filter hook forward priority 0; policy accept;");
     for mac in &cfg.access.blocked_macs {
@@ -220,7 +235,7 @@ pub fn render_nftables_conf(cfg: &ApConfig) -> String {
     if cfg.block_ipv6 {
         let _ = writeln!(out, "    iifname {{ {if_set} }} meta nfproto ipv6 drop");
     }
-    if cfg.capture.enabled && cfg.capture.block_quic {
+    if cfg.capture.enabled && (cfg.capture.block_quic || cfg.capture.transparent) {
         let _ = writeln!(out, "    iifname {{ {if_set} }} udp dport 443 reject");
     }
     if cfg.capture.enabled && cfg.capture.block_dot {
@@ -265,3 +280,4 @@ fn host_nameservers() -> Vec<String> {
     }
     servers
 }
+

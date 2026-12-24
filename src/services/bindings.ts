@@ -370,6 +370,14 @@ export type CaptureSettings_Deserialize = {
   blockQuic: boolean
   blockDot?: boolean
   blockDoh?: boolean
+  /**
+   *  Transparent HTTPS interception for AP clients: TCP 443/80 are
+   *  redirected to a local MITM listener (the CVE-2026-114015 capture
+   *  tool's transparent port) and UDP 443 is always rejected so QUIC
+   *  cannot bypass it. Only affects traffic from the AP interfaces.
+   */
+  transparent?: boolean
+  transparentPort?: number
 }
 
 export type CaptureSettings_Serialize = {
@@ -377,6 +385,14 @@ export type CaptureSettings_Serialize = {
   blockQuic: boolean
   blockDot: boolean
   blockDoh: boolean
+  /**
+   *  Transparent HTTPS interception for AP clients: TCP 443/80 are
+   *  redirected to a local MITM listener (the CVE-2026-114015 capture
+   *  tool's transparent port) and UDP 443 is always rejected so QUIC
+   *  cannot bypass it. Only affects traffic from the AP interfaces.
+   */
+  transparent: boolean
+  transparentPort: number
 }
 
 export type ClashInfo = ClashInfo_Serialize | ClashInfo_Deserialize

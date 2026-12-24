@@ -219,7 +219,9 @@
       "enabled": "启用以下规则",
       "blockQuic": "阻断 QUIC（UDP 443）",
       "blockDot": "阻断 DoT（TCP 853）",
-      "blockDoh": "黑洞常见 DoH 域名"
+      "blockDoh": "黑洞常见 DoH 域名",
+      "transparent": "透明拦截（TCP 443/80 → 本机 MITM）",
+      "transparentPort": "MITM 监听端口"
     }
   },
   "fingerprint": {

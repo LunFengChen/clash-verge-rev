@@ -103,6 +103,18 @@ pub struct CaptureSettings {
     pub block_dot: bool,
     #[serde(default)]
     pub block_doh: bool,
+    /// Transparent HTTPS interception for AP clients: TCP 443/80 are
+    /// redirected to a local MITM listener (the CVE-2026-114015 capture
+    /// tool's transparent port) and UDP 443 is always rejected so QUIC
+    /// cannot bypass it. Only affects traffic from the AP interfaces.
+    #[serde(default)]
+    pub transparent: bool,
+    #[serde(default = "default_transparent_port")]
+    pub transparent_port: u16,
+}
+
+const fn default_transparent_port() -> u16 {
+    8464
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Default)]

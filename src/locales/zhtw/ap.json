@@ -219,7 +219,9 @@
       "enabled": "Enable these rules",
       "blockQuic": "Block QUIC (UDP 443)",
       "blockDot": "Block DoT (TCP 853)",
-      "blockDoh": "Sinkhole common DoH domains"
+      "blockDoh": "Sinkhole common DoH domains",
+      "transparent": "透明攔截（TCP 443/80 → 本機 MITM）",
+      "transparentPort": "MITM 監聽埠"
     }
   },
   "fingerprint": {

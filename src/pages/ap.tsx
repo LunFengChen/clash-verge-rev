@@ -1910,6 +1910,37 @@ const ApPage = () => {
                                     }
                                     label={t('ap.network.traffic.blockDoh')}
                                   />
+                                  <FormControlLabel
+                                    control={
+                                      <Switch
+                                        size="small"
+                                        checked={draft.capture.transparent}
+                                        onChange={(e) =>
+                                          updateCapture({
+                                            transparent: e.target.checked,
+                                          })
+                                        }
+                                      />
+                                    }
+                                    label={t('ap.network.traffic.transparent')}
+                                  />
+                                  {draft.capture.transparent && (
+                                    <TextField
+                                      size="small"
+                                      type="number"
+                                      sx={{ width: 200 }}
+                                      label={t(
+                                        'ap.network.traffic.transparentPort',
+                                      )}
+                                      value={draft.capture.transparentPort}
+                                      onChange={(e) =>
+                                        updateCapture({
+                                          transparentPort:
+                                            Number(e.target.value) || 0,
+                                        })
+                                      }
+                                    />
+                                  )}
                                 </>
                               )}
                             </Stack>
