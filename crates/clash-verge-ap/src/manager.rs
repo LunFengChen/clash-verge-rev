@@ -1416,10 +1416,7 @@ mod transparent_tests {
         cfg.capture = capture(true, true);
         let out = render_nftables_conf(&cfg);
         assert!(out.contains("chain prerouting"), "{out}");
-        assert!(
-            out.contains("tcp dport { 80, 443 } redirect to :8464"),
-            "{out}"
-        );
+        assert!(out.contains("tcp dport { 80, 443 } redirect to :8464"), "{out}");
         // QUIC must always be rejected in transparent mode so it cannot
         // bypass the TCP redirect.
         assert!(out.contains("udp dport 443 reject"), "{out}");

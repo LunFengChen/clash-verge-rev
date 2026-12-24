@@ -280,4 +280,3 @@ fn host_nameservers() -> Vec<String> {
     }
     servers
 }
-
